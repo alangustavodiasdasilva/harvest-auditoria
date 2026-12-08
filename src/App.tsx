@@ -302,9 +302,11 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
             <th>Data / Hora</th>
             <th>Responsável (Produtor)</th>
             <th>Filial</th>
-            <th>Resultado Teste</th>
-            <th>Acompanhamento</th>
-            <th>Placa/Doc</th>
+            <th>Resultado</th>
+            <th title="Carga acompanhada pela auditoria">Acomp.</th>
+            <th>Romaneio / Placa</th>
+            <th className="align-right">Peso (kg)</th>
+            {cargas.some(c => c.pesoAuditado > 0) && <th className="align-right">Auditado (kg)</th>}
           </tr>
         </thead>
         <tbody>
@@ -320,6 +322,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                 <button className="link-celula" title={`Abrir o extrato de ${carga.produtor}`} onClick={() => abrirProdutor(carga)}>
                   <User size={14} /> <span>{carga.produtor}</span>
                 </button>
+                {carga.cnpj && <div className="doc-sob-nome">{carga.cnpj}</div>}
               </td>
               <td>
                 <button className="link-celula" title={`Abrir o extrato de ${carga.unidade}`} onClick={() => abrirFilial(carga)}>
@@ -351,6 +354,10 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                   <div className="plate-num">{carga.placa}</div>
                 </div>
               </td>
+              <td className="align-right peso-cell">{formatNumber(carga.peso)}<small>kg</small></td>
+              {cargas.some(c => c.pesoAuditado > 0) && (
+                <td className={`align-right peso-cell ${carga.pesoAuditado > carga.peso + 1 ? 'text-red' : ''}`}>{carga.pesoAuditado > 0 ? <>{formatNumber(carga.pesoAuditado)}<small>kg</small></> : '—'}</td>
+              )}
             </tr>
           ))}
         </tbody>

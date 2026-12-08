@@ -676,7 +676,7 @@ option { background: var(--solido); color: var(--texto); }
 .link-celula svg, .link-celula .cnpj-suffix { flex: none; }
 .link-celula:hover { background: var(--lima-suave); color: var(--lima); }
 .loads-table td { white-space: nowrap; }
-.inline-mini-table { min-width: 820px; }
+.inline-mini-table { min-width: 920px; }
 .al-header { flex-wrap: wrap; }
 .al-header h3 { flex: 1 1 18rem; }
 @media (max-width: 640px) { .al-header .botao-baixar { flex: 1; justify-content: center; } }
@@ -863,3 +863,11 @@ th[aria-sort="ascending"] .th-ordenar, th[aria-sort="descending"] .th-ordenar { 
 }
 .eixo-dia { overflow: hidden; }
 .eixo-dia span:last-child { display: flex; justify-content: flex-end; }
+
+.doc-sob-nome { font-size: 0.72rem; color: var(--fraco); margin-top: 0.15rem; padding-left: 1.3rem; font-variant-numeric: tabular-nums; }
+
+/* tabela de cargas dos alertas e achados: cabe sem rolar para o lado num notebook, com o peso sempre à vista */
+.inline-mini-table th, .inline-mini-table td { padding-left: 0.7rem; padding-right: 0.7rem; }
+.inline-mini-table .link-celula { max-width: 20ch; }
+.inline-mini-table { min-width: 860px; }
+.inline-mini-table .link-celula:has(.cnpj-suffix) { max-width: 30ch; }

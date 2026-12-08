@@ -61,7 +61,8 @@ interface Regra {
   /** Quando todas as cargas caem na regra, o problema é a coluna que falta, não cada carga. */
   coluna?: string;
   achar: (cargas: Carga[]) => Carga[];
-  descricao: (n: number) => string;
+  /** n = cargas afetadas; todas = a planilha inteira, para dar contexto (ex.: o peso típico). */
+  descricao: (n: number, todas: Carga[]) => string;
   recomendacao: string;
 }
 
@@ -218,7 +219,11 @@ function regras(agora: number): Regra[] {
         // limites largos para não acusar frota mista (toco e bitrem na mesma planilha)
         return cs.filter(c => c.peso > 0 && (c.peso > Math.max(m * 3, 65000) || c.peso < Math.min(m / 10, 500)));
       },
-      descricao: n => `${plural(n, 'carga tem', 'cargas têm')} peso muito acima do que um caminhão carrega ou muito abaixo do peso típico desta planilha. Costuma ser erro de digitação (vírgula ou zero a mais).`,
+      descricao: (n, todas) => {
+        const kg = (v: number) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(v);
+        const tipico = mediana(todas.filter(c => c.peso > 0).map(c => c.peso));
+        return `${plural(n, 'carga tem', 'cargas têm')} peso muito diferente do normal desta planilha, que fica em torno de ${kg(tipico)} kg por carga. Entra aqui quem passa de ${kg(Math.max(tipico * 3, 65000))} kg ou fica abaixo de ${kg(Math.min(tipico / 10, 500))} kg. Costuma ser erro de digitação (vírgula ou zero a mais).`;
+      },
       recomendacao: 'Compare o peso dessas cargas com o tíquete de balança.',
     },
     {
@@ -410,7 +415,7 @@ export function verificarCargas(cargas: Carga[], alertas: Alerta[] = [], agora =
     }
     // falha de preenchimento, ou algo que pega mais da metade das cargas, não é indício de uma carga específica
     const grupo = PREENCHIMENTO.has(r.id) || afetadas.length > total / 2 ? 'planilha' : 'indicio';
-    achados.push({ id: r.id, severidade: r.severidade, titulo: r.titulo, descricao: r.descricao(afetadas.length), recomendacao: r.recomendacao, cargas: afetadas, grupo });
+    achados.push({ id: r.id, severidade: r.severidade, titulo: r.titulo, descricao: r.descricao(afetadas.length, cargas), recomendacao: r.recomendacao, cargas: afetadas, grupo });
   }
 
   achados.sort((a, b) => ORDEM[a.severidade] - ORDEM[b.severidade] || b.cargas.length - a.cargas.length);
