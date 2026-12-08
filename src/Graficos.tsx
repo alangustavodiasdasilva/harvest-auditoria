@@ -116,7 +116,7 @@ export function Rosca({ fatias, centro, legenda }: { fatias: Fatia[]; centro: st
   const total = fatias.reduce((s, f) => s + f.valor, 0);
   const r = 46, comp = 2 * Math.PI * r;
   const visiveis = fatias.filter(f => f.valor > 0);
-  const folga = visiveis.length > 1 ? 5 : 0;
+  const folga = visiveis.length > 1 ? 3 : 0;
   const arcos = visiveis.reduce<{ f: Fatia; ini: number; tam: number }[]>((l, f) => {
     const ini = l.length ? l[l.length - 1].ini + l[l.length - 1].tam + folga : 0;
     return [...l, { f, ini, tam: Math.max(0.5, (f.valor / total) * comp - folga) }];

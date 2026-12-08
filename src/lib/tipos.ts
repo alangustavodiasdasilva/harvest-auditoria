@@ -31,6 +31,8 @@ export interface Entidade {
   nome: string;
   cnpj: string;
   subitems: string[];
+  /** O outro lado: produtores de uma filial, ou filiais de um produtor (sem repetição). */
+  ligados: Entidade[];
   totalCargas: number;
   pesoTotalEntregue: number;
   declaradas: number;
@@ -54,6 +56,9 @@ export interface Alerta {
   documentoFinal: string;
   titulo: string;
   descricao: string;
+  /** Força do indício e o motivo em uma frase. */
+  forca: 'forte' | 'media' | 'fraca';
+  motivo: string;
   timestamp: number;
   cargasEnvolvidas: Carga[];
 }
@@ -66,7 +71,12 @@ export interface Analise {
   alertas: Alerta[];
 }
 
-export type StatusComparativo = 'OK' | 'DIVERGENTE' | 'POSSÍVEL RATEIO' | 'NÃO ENCONTRADO NA AUDITORIA';
+export type StatusComparativo =
+  | 'OK' | 'DIVERGENTE' | 'POSSÍVEL RATEIO' | 'NÃO ENCONTRADO NA AUDITORIA'
+  /** Carga que o auditor viu e que não aparece no acumulado. */
+  | 'AUDITADA FORA DO ACUMULADO'
+  /** Linha repetida no acumulado, sem carga auditada sobrando para ela. */
+  | 'DUPLICADO NO ACUMULADO';
 
 export interface LadoComparativo {
   produtor: string;
@@ -78,9 +88,22 @@ export interface LadoComparativo {
 }
 
 export interface ResultadoComparativo {
-  romaneio: number;
+  /** Número do romaneio como está na planilha (pode ter letras, barra ou zeros à esquerda). */
+  romaneio: string;
   status: StatusComparativo;
   original: LadoComparativo | null;
   acumulado: LadoComparativo;
   divergencias: { produtor: boolean; placa: boolean; peso: boolean; teste: boolean };
+  /** Carga auditada que casou com a linha (para abrir o extrato do produtor). */
+  carga?: Carga;
+  /** Explicação curta quando o status precisa de contexto (rateio, duplicata). */
+  observacao?: string;
+}
+
+/** O que foi entendido da planilha ao importar. */
+export interface Leitura {
+  linhas: number;
+  cargas: number;
+  /** Cada dado esperado e o nome da coluna em que foi achado (null = não encontrado). */
+  colunas: { dado: string; coluna: string | null; essencial: boolean }[];
 }
