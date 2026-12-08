@@ -12,7 +12,8 @@ interface Props {
   filiais: Entidade[];
   produtores: Entidade[];
   relatorio: RelatorioAgente;
-  onAbrirAgente: () => void;
+  /** Abre a seção do agente; com id, já no achado indicado. */
+  onAbrirAgente: (id?: string) => void;
 }
 
 /** Painel de resumo no topo das visões de filiais e produtores. */
@@ -20,17 +21,16 @@ export function Resumo({ cargas, filiais, produtores, relatorio, onAbrirAgente }
   const dias = porDia(cargas);
   const pesoTotal = cargas.reduce((s, c) => s + c.peso, 0);
   const cont = { positiva: 0, negativa: 0, declarada: 0, participante: 0, outro: 0 };
-  const peso = { positiva: 0, negativa: 0, declarada: 0 };
   const horas: Record<number, number> = {};
   let acompanhadas = 0;
   for (const c of cargas) {
     cont[c.classe]++;
-    if (c.classe === 'positiva' || c.classe === 'negativa' || c.classe === 'declarada') peso[c.classe] += c.peso;
     if (!c.naoAcompanhada) acompanhadas++;
     if (c.horario.includes(':')) { const h = parseInt(c.horario, 10); if (h >= 0 && h < 24) horas[h] = (horas[h] || 0) + 1; }
   }
-  const pesoTestado = peso.positiva + peso.negativa + peso.declarada;
-  const pctPositiva = pct(peso.positiva, pesoTestado);
+  // mesma base da rosca ao lado (número de cargas); só entram as que tiveram teste: Positiva ou Negativa
+  const testadas = cont.positiva + cont.negativa;
+  const pctPositiva = pct(cont.positiva, testadas);
   const pctAcomp = pct(acompanhadas, cargas.length);
 
   const acumulado = dias.reduce<number[]>((l, d) => [...l, (l[l.length - 1] ?? 0) + d.peso], []);
@@ -98,14 +98,14 @@ export function Resumo({ cargas, filiais, produtores, relatorio, onAbrirAgente }
             <LinhaPontos valores={dias.map(d => d.cargas)} descricao="Cargas por dia no período" />
           </div>
           <div className="mini">
-            <div className="mini-topo"><span>Taxa de positivas</span></div>
-            <Medidor pct={pctPositiva} rotulo="do peso testado" />
+            <div className="mini-topo"><span>Positivas entre as testadas</span></div>
+            <Medidor pct={pctPositiva} rotulo={`${n(cont.positiva)} de ${n(testadas)} testadas`} />
           </div>
         </div>
       </div>
 
       <div className="bloco mix">
-        <div className="bloco-topo"><h2>Resultado dos testes</h2></div>
+        <div className="bloco-topo"><h2>Resultado dos testes</h2><span className="etiqueta">% de todas as cargas</span></div>
         <div className="mix-corpo">
           <Rosca fatias={fatias} centro={n(cargas.length)} legenda="cargas" />
           <ul className="legenda">
@@ -132,7 +132,7 @@ export function Resumo({ cargas, filiais, produtores, relatorio, onAbrirAgente }
       <div className="bloco atencao">
         <div className="bloco-topo">
           <h2><Sparkles size={16} /> Agente verificador</h2>
-          <button className="botao-seta" onClick={onAbrirAgente} title="Abrir o relatório do agente" aria-label="Abrir o relatório do agente"><ArrowUpRight size={18} /></button>
+          <button className="botao-seta" onClick={() => onAbrirAgente()} title="Abrir o relatório do agente" aria-label="Abrir o relatório do agente"><ArrowUpRight size={18} /></button>
         </div>
         {destaque.length === 0 ? (
           <div className="atencao-vazio"><ShieldCheck size={28} /><p>Nenhuma falha encontrada nas {relatorio.verificacoes.length} conferências.</p></div>
@@ -140,7 +140,7 @@ export function Resumo({ cargas, filiais, produtores, relatorio, onAbrirAgente }
           <ul className="atencao-lista">
             {destaque.map(a => (
               <li key={a.id}>
-                <button onClick={onAbrirAgente}>
+                <button onClick={() => onAbrirAgente(a.id)}>
                   <span className={`selo sev-${a.severidade}`}><ShieldAlert size={15} /></span>
                   <span className="atencao-texto">
                     <b>{a.titulo}</b>
@@ -152,7 +152,7 @@ export function Resumo({ cargas, filiais, produtores, relatorio, onAbrirAgente }
           </ul>
         )}
         {relatorio.achados.length > destaque.length && (
-          <button className="ver-tudo" onClick={onAbrirAgente}>Ver os {relatorio.achados.length} achados</button>
+          <button className="ver-tudo" onClick={() => onAbrirAgente()}>Ver os {relatorio.achados.length} achados</button>
         )}
       </div>
     </section>

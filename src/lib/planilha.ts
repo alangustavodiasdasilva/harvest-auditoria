@@ -168,7 +168,7 @@ export async function lerLinhas(file: File): Promise<Linha[]> {
 /* ------------------------------------------------------------------ */
 
 const novaEntidade = (tipo: TipoEntidade, nome: string, cnpj: string): Entidade => ({
-  tipo, nome, cnpj, subitems: [], totalCargas: 0, pesoTotalEntregue: 0, declaradas: 0,
+  tipo, nome, cnpj, subitems: [], ligados: [], totalCargas: 0, pesoTotalEntregue: 0, declaradas: 0,
   testadasPositivas: 0, testadasNegativas: 0, pesoDeclaradas: 0, pesoPositivas: 0, pesoNegativas: 0,
   participantes: 0, outros: 0, pesoAuditadoTotal: 0, detalhesCargas: [], horasCount: {}, horarioPico: 'N/D',
 });
@@ -332,6 +332,8 @@ export function agregar(cargas: Carga[], arquivo: string): Analise {
     }
     if (!p.subitems.includes(f.nome)) p.subitems.push(f.nome);
     if (!f.subitems.includes(p.nome)) f.subitems.push(p.nome);
+    if (!p.ligados.includes(f)) p.ligados.push(f);
+    if (!f.ligados.includes(p)) f.ligados.push(p);
     if (!p.cnpj && carga.cnpj) p.cnpj = carga.cnpj;
   }
 
@@ -455,7 +457,7 @@ export function compararAcumulado(linhasAcumulado: Linha[], cargasAuditadas: Car
     // linha idêntica a outra já vista, sem carga auditada livre para ela
     if (repetida && usadas.has(original)) {
       resultados.push({
-        romaneio: docBruto, status: 'DUPLICADO NO ACUMULADO', original: ladoOriginal, acumulado, divergencias: { ...semDiv },
+        romaneio: docBruto, status: 'DUPLICADO NO ACUMULADO', original: ladoOriginal, carga: original, acumulado, divergencias: { ...semDiv },
         observacao: 'Esta linha aparece mais de uma vez no acumulado, mas a auditoria tem uma carga só.',
       });
       continue;
@@ -483,7 +485,7 @@ export function compararAcumulado(linhasAcumulado: Linha[], cargasAuditadas: Car
     if (divergencias.teste) status = 'DIVERGENTE';
     else if (divergencias.produtor || divergencias.placa || divergencias.peso) status = 'POSSÍVEL RATEIO';
 
-    const res: ResultadoComparativo = { romaneio: docBruto, status, divergencias, acumulado, original: ladoOriginal };
+    const res: ResultadoComparativo = { romaneio: docBruto, status, divergencias, acumulado, original: ladoOriginal, carga: original };
     resultados.push(res);
     const lista = casadas.get(original);
     if (lista) lista.push(res); else casadas.set(original, [res]);
@@ -511,7 +513,7 @@ export function compararAcumulado(linhasAcumulado: Linha[], cargasAuditadas: Car
   for (const c of cargasAuditadas) {
     if (usadas.has(c) || !chaveRomaneio(c.documento)) continue;
     resultados.push({
-      romaneio: c.documento, status: 'AUDITADA FORA DO ACUMULADO', divergencias: { ...semDiv }, acumulado: vazio,
+      romaneio: c.documento, status: 'AUDITADA FORA DO ACUMULADO', divergencias: { ...semDiv }, acumulado: vazio, carga: c,
       original: { produtor: c.produtor, placa: c.placa, peso: c.peso, teste: c.resultadoTeste, documento: c.documento, cnpj: c.cnpj },
       observacao: 'Carga vista na auditoria que não aparece na planilha de acumulado.',
     });

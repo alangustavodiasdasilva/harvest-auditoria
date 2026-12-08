@@ -241,7 +241,8 @@ button, input, select { font: inherit; color: inherit; }
 .mix-corpo { display: flex; align-items: center; gap: 1.2rem; }
 .rosca { width: 46%; max-width: 11rem; flex: none; }
 .rosca-trilho { fill: none; stroke: rgba(255, 255, 255, 0.06); stroke-width: 12; }
-.rosca-fatia { fill: none; stroke-width: 12; stroke-linecap: round; }
+/* pontas retas: com ponta redonda as fatias pequenas se sobrepunham */
+.rosca-fatia { fill: none; stroke-width: 12; stroke-linecap: butt; }
 .rosca-num { fill: var(--texto); font-size: 21px; font-weight: 300; letter-spacing: -0.03em; }
 .rosca-rot { fill: var(--fraco); font-size: 7px; letter-spacing: 0.1em; text-transform: uppercase; }
 .legenda { list-style: none; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.55rem; }
@@ -694,3 +695,20 @@ option { background: var(--solido); color: var(--texto); }
 .clickable-card:focus-visible { outline: 2px solid var(--lima); outline-offset: 3px; }
 .chip.sev-critica:not(.ativo) b { color: var(--perigo); }
 @media (max-width: 640px) { .extrato-busca { max-width: none; } }
+
+.erro-comp { margin: 1.2rem 1.6rem; width: auto; max-width: none; }
+.aviso-planilha { max-width: none; margin: 0 0 1rem; color: var(--aviso); background: var(--aviso-suave); border-color: rgba(255, 211, 107, 0.4); }
+button.tag-unidade { font: inherit; font-size: 0.7rem; font-weight: 500; cursor: pointer; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-more { cursor: default; }
+button.side-data { margin: 0; padding: 0; max-width: 100%; font-size: 0.86rem; }
+.achado header { cursor: pointer; }
+.comp-table-container .mostrar-mais { display: block; margin: 0.8rem auto 0; }
+/* o menu só abre com o mouse por cima; em tela de toque o "hover" ficava preso */
+@media (hover: none) { .tabs-container:hover { width: var(--trilho); } .tabs-container:hover .rot-longo, .tabs-container:hover .crit-badge { opacity: 0; } }
+@media (hover: none) and (max-width: 1024px) { .tabs-container:hover { width: min(34rem, calc(100vw - 1.2rem)); } }
+
+/* extrato que ficou por baixo de outro: escondido, mas guardado como estava (filtro e rolagem) */
+.modal-overlay.por-baixo { visibility: hidden; pointer-events: none; animation: none; }
+.botao-voltar { display: inline-flex; align-items: center; gap: 0.4rem; max-width: 100%; margin-bottom: 0.6rem; color: var(--lima); border-color: rgba(var(--lima-rgb), 0.4); background: var(--lima-suave); }
+.botao-voltar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.86rem; color: var(--lima); }
+.modal-title { min-width: 0; }

@@ -31,6 +31,8 @@ export interface Entidade {
   nome: string;
   cnpj: string;
   subitems: string[];
+  /** O outro lado: produtores de uma filial, ou filiais de um produtor (sem repetição). */
+  ligados: Entidade[];
   totalCargas: number;
   pesoTotalEntregue: number;
   declaradas: number;
@@ -89,6 +91,8 @@ export interface ResultadoComparativo {
   original: LadoComparativo | null;
   acumulado: LadoComparativo;
   divergencias: { produtor: boolean; placa: boolean; peso: boolean; teste: boolean };
+  /** Carga auditada que casou com a linha (para abrir o extrato do produtor). */
+  carga?: Carga;
   /** Explicação curta quando o status precisa de contexto (rateio, duplicata). */
   observacao?: string;
 }

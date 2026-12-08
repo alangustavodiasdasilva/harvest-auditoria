@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Download, Lightbulb, Lock, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { Medidor } from './Graficos';
 import { ROTULO_SEVERIDADE, type RelatorioAgente, type Severidade } from './lib/agente';
@@ -14,11 +14,16 @@ interface Props {
   relatorio: RelatorioAgente;
   tabela: (cargas: Carga[]) => ReactNode;
   arquivo: string;
+  /** Achado que deve aparecer aberto e à vista ao entrar. */
+  foco?: string | null;
+  onAbrirAuditoria: () => void;
 }
 
 /** Aba do agente verificador: nota da planilha, conferências feitas e achados. */
-export function Agente({ relatorio, tabela, arquivo }: Props) {
-  const [aberto, setAberto] = useState<string | null>(null);
+export function Agente({ relatorio, tabela, arquivo, foco, onAbrirAuditoria }: Props) {
+  const [aberto, setAberto] = useState<string | null>(foco ?? null);
+  const alvo = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (foco) alvo.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [foco]);
   const [filtro, setFiltro] = useState<Severidade | 'todas'>('todas');
   const { nota, situacao, achados, verificacoes } = relatorio;
   const tom = nota >= 85 ? 'lima' : nota >= 60 ? 'aviso' : 'perigo';
@@ -81,8 +86,8 @@ export function Agente({ relatorio, tabela, arquivo }: Props) {
           {visiveis.map(a => {
             const expandido = aberto === a.id;
             return (
-              <article key={a.id} className={`bloco achado sev-${a.severidade}`}>
-                <header>
+              <article key={a.id} ref={a.id === foco ? alvo : undefined} className={`bloco achado sev-${a.severidade}`}>
+                <header onClick={() => a.cargas.length > 0 && setAberto(expandido ? null : a.id)}>
                   <span className={`selo sev-${a.severidade}`}><ShieldAlert size={18} /></span>
                   <div className="achado-titulo">
                     <h3>{a.titulo}</h3>
@@ -94,14 +99,17 @@ export function Agente({ relatorio, tabela, arquivo }: Props) {
                 </header>
                 <p>{a.descricao}</p>
                 <p className="achado-dica"><Lightbulb size={15} /> <span>{a.recomendacao}</span></p>
-                {a.cargas.length > 0 && (
+                {(a.cargas.length > 0 || a.id === 'testagem-contraditoria') && (
                   <div className="achado-acoes">
-                    <button className="btn-outline" aria-expanded={expandido} onClick={() => setAberto(expandido ? null : a.id)}>
+                    {a.id === 'testagem-contraditoria' && (
+                      <button className="btn-outline" onClick={onAbrirAuditoria}><ShieldAlert size={16} /> Abrir Auditoria de Divergências</button>
+                    )}
+                    {a.cargas.length > 0 && <button className="btn-outline" aria-expanded={expandido} onClick={() => setAberto(expandido ? null : a.id)}>
                       <ChevronDown size={16} className={expandido ? 'virado' : ''} /> {expandido ? 'Ocultar cargas' : 'Ver cargas'}
-                    </button>
-                    <button className="btn-outline" onClick={() => exportarCargasRel(a.cargas, arquivo, `agente_${nomeSeguro(a.titulo)}.xlsx`, 'Achado')}>
+                    </button>}
+                    {a.cargas.length > 0 && <button className="btn-outline" onClick={() => exportarCargasRel(a.cargas, arquivo, `agente_${nomeSeguro(a.titulo)}.xlsx`, 'Achado')}>
                       <Download size={16} /> Baixar (.xlsx)
-                    </button>
+                    </button>}
                   </div>
                 )}
                 {expandido && (

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Calendar, ClipboardType, Clock, Download, Eye, EyeOff, MapPin, Scale, Search, ShieldAlert, Truck, User, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Calendar, ClipboardType, Clock, Download, Eye, EyeOff, MapPin, Scale, Search, ShieldAlert, Truck, User, X } from 'lucide-react';
+import { casa } from './lib/busca';
 import { nomeSeguro } from './lib/planilha';
 import { exportarCargasRel, exportarExtrato, semCnpj } from './lib/relatorios';
 import type { Carga, ClasseTeste, Entidade } from './lib/tipos';
@@ -15,41 +16,70 @@ const classeBadge = (c: Carga) => (c.classe === 'positiva' ? 'bg-green' : c.clas
 interface Props {
   entidade: Entidade;
   arquivo: string;
+  /** Só o extrato de cima responde ao teclado e aparece; os de baixo ficam guardados como estavam. */
+  ativo: boolean;
+  /** Nome do extrato que está por baixo, para o botão de voltar. */
+  anterior: string | null;
   onFechar: () => void;
+  onVoltar: () => void;
   /** Abre o extrato do outro lado da carga: o produtor (numa filial) ou a filial (num produtor). */
   onAbrirOutro: (carga: Carga) => void;
 }
 
 /** Janela com o extrato de cargas de uma filial ou de um produtor. */
-export function Extrato({ entidade, arquivo, onFechar, onAbrirOutro }: Props) {
+export function Extrato({ entidade, arquivo, ativo, anterior, onFechar, onVoltar, onAbrirOutro }: Props) {
   const [filtro, setFiltro] = useState<Filtro>('todas');
   const [busca, setBusca] = useState('');
   const ehFilial = entidade.tipo === 'filial';
   const nome = ehFilial ? semCnpj(entidade.nome) : entidade.nome;
 
+  const janela = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onFechar(); };
+    // quem estava em foco antes recebe o foco de volta ao fechar
+    const anterior = document.activeElement as HTMLElement | null;
+    if (!ativo) return;
+    const tecla = (e: KeyboardEvent) => {
+      // Esc volta um passo: fecha o produtor e mostra de novo a filial que estava aberta
+      if (e.key === 'Escape') { if (anterior) onVoltar(); else onFechar(); return; }
+      if (e.key !== 'Tab' || !janela.current) return;
+      // Tab fica circulando dentro da janela
+      const focaveis = [...janela.current.querySelectorAll<HTMLElement>('button, input, select, a[href], [tabindex]:not([tabindex="-1"])')].filter(el => !el.hasAttribute('disabled'));
+      if (!focaveis.length) return;
+      const primeiro = focaveis[0], ultimo = focaveis[focaveis.length - 1];
+      if (!janela.current.contains(document.activeElement)) { e.preventDefault(); primeiro.focus(); }
+      else if (e.shiftKey && document.activeElement === primeiro) { e.preventDefault(); ultimo.focus(); }
+      else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
+    };
     document.addEventListener('keydown', tecla);
     const rolagem = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', tecla); document.body.style.overflow = rolagem; };
-  }, [onFechar]);
+    return () => {
+      document.removeEventListener('keydown', tecla);
+      document.body.style.overflow = rolagem;
+      if (anterior?.isConnected) anterior.focus();
+    };
+  }, [ativo, anterior, onFechar, onVoltar]);
 
   const ordenadas = useMemo(() => [...entidade.detalhesCargas].sort((a, b) => b.timestamp - a.timestamp), [entidade]);
   const quantos = (f: Filtro) => (f === 'todas' ? ordenadas.length : ordenadas.filter(c => (f === 'nao-acompanhada' ? c.naoAcompanhada : c.classe === f)).length);
-  const termo = busca.trim().toLowerCase();
+  const termo = busca.trim();
   const visiveis = ordenadas.filter(c =>
     (filtro === 'todas' || (filtro === 'nao-acompanhada' ? c.naoAcompanhada : c.classe === filtro)) &&
-    (!termo || [c.produtor, c.unidade, c.placa, c.documento, c.data, c.auditor, c.resultadoTeste].some(v => v.toLowerCase().includes(termo))));
+    casa(termo, [c.produtor, c.unidade, c.placa, c.documento, c.data, c.auditor, c.resultadoTeste], [c.cnpj]));
   const pesoVisivel = visiveis.reduce((s, c) => s + c.peso, 0);
   const filtrando = filtro !== 'todas' || termo !== '';
   const base = `extrato_${nomeSeguro(nome) || 'sem_nome'}`;
 
   return (
-    <div className="modal-overlay" onClick={onFechar}>
-      <div className="modal-content glass-panel" role="dialog" aria-modal="true" aria-label={`Extrato de ${nome}`} onClick={e => e.stopPropagation()}>
+    <div className={`modal-overlay ${ativo ? '' : 'por-baixo'}`} aria-hidden={!ativo} onClick={onFechar}>
+      <div ref={janela} className="modal-content glass-panel" role="dialog" aria-modal="true" aria-label={`Extrato de ${nome}`} onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <div className="modal-title">
+            {anterior && (
+              <button className="btn-outline botao-voltar" onClick={onVoltar} title="Volta para o extrato anterior, no ponto em que você estava (Esc)">
+                <ArrowLeft size={16} /> <span>Voltar para {anterior}</span>
+              </button>
+            )}
             <h2 className="h2-modal-title">
               {nome}
               {entidade.cnpj && <span className="cnpj-modal-badge">{ehFilial ? 'CNPJ' : 'CPF/CNPJ'}: {entidade.cnpj}</span>}
@@ -61,7 +91,7 @@ export function Extrato({ entidade, arquivo, onFechar, onAbrirOutro }: Props) {
               onClick={() => (filtrando ? exportarCargasRel(visiveis, arquivo, `${base}_filtrado.xlsx`) : exportarExtrato(entidade, arquivo, `${base}.xlsx`))}>
               <Download size={16} /> <span>{filtrando ? 'Baixar filtradas' : 'Baixar extrato'}</span>
             </button>
-            <button className="close-btn" title="Fechar extrato (Esc)" aria-label="Fechar extrato" onClick={onFechar} autoFocus>
+            <button className="close-btn" title={anterior ? 'Fechar tudo' : 'Fechar extrato (Esc)'} aria-label="Fechar extrato" onClick={onFechar} autoFocus>
               <X size={24} />
             </button>
           </div>
