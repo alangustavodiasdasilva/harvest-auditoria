@@ -124,7 +124,7 @@ export async function baixarModelo(tipo: 'equipe' | 'unidades', distrito: string
     ? [COLUNAS_EQUIPE, ['JOÃO DA SILVA', 'MOTORISTA', d, 'Nova Prata', 4, 'SIM'], ['MARIA SOUZA', 'CARONA', d, 'Veranópolis', '', 'SIM']]
     : [COLUNAS_UNIDADES, ['Copercampos 89-53', '0089-53', d, 'Nova Prata', -28.7836, -51.6102], ['Bocchi 13-07', '0013-07', d, 'Nova Bassano', '', '']];
   const instrucoes = tipo === 'equipe'
-    ? [['Como preencher'], ['Uma linha por pessoa. Apague os exemplos.'], ['Papel: MOTORISTA (tem carro) ou CARONA (precisa de carona).'], ['Distrito: igual ao nome usado no sistema (ex.: Nova Prata). Em branco = distrito selecionado na tela.'], ['Cidade de saída: de onde a pessoa sai e para onde volta. O sistema localiza no mapa.'], ['Lugares no carro: só para motoristas (padrão 4).'], ['Ativo: SIM ou NÃO.']]
+    ? [['Como preencher'], ['Uma linha por pessoa. Apague os exemplos.'], ['Papel: MOTORISTA (tem carro) ou CARONA (precisa de carona).'], ['Distrito: igual ao nome usado no sistema (ex.: Nova Prata). Em branco = distrito selecionado na tela.'], ['Cidade de saída: de onde a pessoa sai e para onde volta. O sistema localiza no mapa.'], ['Lugares no carro: só para motoristas. É quantas pessoas ele leva de carona, sem contar ele mesmo (em branco = 4).'], ['Ativo: SIM ou NÃO.']]
     : [['Como preencher'], ['Uma linha por unidade. Apague os exemplos.'], ['CNPJ: o final da filial (ex.: 0089-53) — liga a unidade aos dados da planilha de cargas.'], ['Latitude/Longitude: opcionais. No Google Maps, clique com o botão direito no local e copie os números. Sem elas, marque no mapa do sistema.']];
   const wb = xlsx.utils.book_new();
   const ws = xlsx.utils.aoa_to_sheet(dados);
