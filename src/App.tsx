@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useMemo, useState, type DragEvent } from 'react';
 
-import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download, Waves, Leaf } from 'lucide-react';
+import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download } from 'lucide-react';
 import './App.css';
 import { Composicao } from './Graficos';
 import { Resumo } from './Resumo';
@@ -11,8 +11,6 @@ import type { Alerta, Carga, Entidade, ResultadoComparativo } from './lib/tipos'
 import { analisarLinhas, compararAcumulado, lerLinhas, nomeSeguro, validarPlanilhaCargas } from './lib/planilha';
 import { exportarAlertas, exportarCargasRel, exportarComparativo, exportarResumo, semCnpj } from './lib/relatorios';
 
-type Tema = 'verde' | 'mar';
-const temaSalvo = (): Tema => { try { return localStorage.getItem('harvest.tema') === 'mar' ? 'mar' : 'verde'; } catch { return 'verde'; } };
 
 // nomes usados no restante do arquivo
 type CargaDetalhe = Carga;
@@ -34,17 +32,6 @@ const [sortBy, setSortBy] = useState('padrao');
 
 const [activeTab, setActiveTab] = useState<'produtor' | 'filial' | 'auditoria' | 'comparativo' | 'agente'>('filial');
 const [arquivo, setArquivo] = useState('');
-// só a preferência de cor fica guardada no navegador; dados da planilha nunca
-const [tema, setTema] = useState<Tema>(temaSalvo);
-useEffect(() => {
-  document.documentElement.dataset.tema = tema;
-  try { localStorage.setItem('harvest.tema', tema); } catch { /* navegador sem armazenamento */ }
-}, [tema]);
-const botaoTema = (
-  <button className="btn-outline botao-tema" onClick={() => setTema(tema === 'mar' ? 'verde' : 'mar')} title={tema === 'mar' ? 'Trocar para o tema verde' : 'Trocar para o tema azul-marinho'}>
-    {tema === 'mar' ? <Leaf size={15} /> : <Waves size={15} />} <span>{tema === 'mar' ? 'Tema verde' : 'Tema mar'}</span>
-  </button>
-);
 const [selectedEntity, setSelectedEntity] = useState<EntityData | null>(null);
 const fecharExtrato = useCallback(() => setSelectedEntity(null), []);
 // Auditoria: busca, filial e ordem dos alertas
@@ -312,12 +299,10 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
           <div className="barra-arquivo">
             <span className="etiqueta arquivo" title={arquivo}><FileSpreadsheet size={14} /> <span>{arquivo}</span></span>
             <span className="etiqueta lgpd" title="A planilha é lida neste navegador. Nada é enviado nem salvo."><Lock size={13} /> <span>Dados só neste navegador</span></span>
-            {botaoTema}
             <button className="btn-outline" onClick={reiniciar}><RefreshCw size={15} /> <span>Subir outra</span></button>
           </div>
         ) : (
           <>
-            <div className="inicio-tema">{botaoTema}</div>
             <div className="gradient-badge">Painel de Segurança e Qualidade</div>
             <h1>Análise Integrada <em>de Cargas</em></h1>
             <p>Importe a planilha de acompanhamento e veja filiais, produtores, divergências de testagem e as falhas que o agente verificador encontrar.</p>

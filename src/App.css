@@ -1,38 +1,38 @@
 /* =====================================================================
    Harvest · Auditoria de cargas
-   Visual: fundo verde-floresta, cartões de vidro translúcido com cantos
-   bem arredondados, verde-limão como destaque, números grandes e leves,
+   Visual: fundo azul-marinho, cartões de vidro translúcido com cantos
+   bem arredondados, verde-água como destaque, números grandes e leves,
    controles em pílula. Vermelho-coral e âmbar só para o que é problema.
    ===================================================================== */
 :root {
   color-scheme: dark;
-  /* tema padrão: verde */
-  --fundo: #070c08; --fundo-a: #0e1a11; --fundo-b: #09100b; --fundo-c: #060a07;
-  --luz-1: rgba(168, 214, 72, 0.42); --luz-2: rgba(40, 128, 84, 0.46); --luz-3: rgba(110, 160, 52, 0.34); --luz-4: rgba(24, 92, 70, 0.42); --luz-5: rgba(60, 110, 60, 0.16);
-  --vidro: rgba(22, 34, 25, 0.62);
-  --vidro-forte: rgba(18, 28, 21, 0.88);
-  --vidro-realce: rgba(30, 48, 30, 0.72);
-  --trilho-fundo: rgba(13, 22, 16, 0.94);
-  --solido: #17231a;
-  --veu: rgba(3, 6, 4, 0.82);
-  --janela: #0f1811;
+  /* azul-marinho com destaque água */
+  --fundo: #030812; --fundo-a: #0a1730; --fundo-b: #061022; --fundo-c: #030812;
+  --luz-1: rgba(56, 170, 224, 0.40); --luz-2: rgba(36, 84, 190, 0.50); --luz-3: rgba(40, 196, 190, 0.26); --luz-4: rgba(22, 54, 130, 0.52); --luz-5: rgba(40, 90, 160, 0.18);
+  --vidro: rgba(13, 27, 52, 0.62);
+  --vidro-forte: rgba(8, 18, 38, 0.9);
+  --vidro-realce: rgba(20, 42, 78, 0.74);
+  --trilho-fundo: rgba(8, 18, 38, 0.95);
+  --solido: #0f1f3a;
+  --veu: rgba(2, 5, 12, 0.84);
+  --janela: #0a1529;
   --vidro-claro: rgba(255, 255, 255, 0.055);
   --borda: rgba(255, 255, 255, 0.10);
   --fio: rgba(255, 255, 255, 0.07);
-  --texto-rgb: 238, 244, 234;
+  --texto-rgb: 234, 243, 252;
   --texto: rgb(var(--texto-rgb));
   --suave: rgba(var(--texto-rgb), 0.74);
   --fraco: rgba(var(--texto-rgb), 0.54);
 
-  --lima-rgb: 201, 240, 76;
+  --lima-rgb: 94, 228, 216;
   --lima: rgb(var(--lima-rgb));
-  --lima-forte: #dcff66;
+  --lima-forte: #9af6ec;
   --lima-suave: rgba(var(--lima-rgb), 0.14);
-  --sobre-lima: #17220c;
+  --sobre-lima: #04242b;
 
   --perigo: #ff8f7d;      --perigo-suave: rgba(255, 143, 125, 0.14);
   --aviso: #ffd36b;       --aviso-suave: rgba(255, 211, 107, 0.13);
-  --info-rgb: 159, 208, 255;
+  --info-rgb: 176, 190, 255;
   --info: rgb(var(--info-rgb)); --info-suave: rgba(var(--info-rgb), 0.12);
   --neutro: rgba(var(--texto-rgb), 0.62);
 
@@ -45,23 +45,6 @@
   --primary: var(--lima); --danger: var(--perigo); --warning: var(--aviso);
   --text-primary: var(--texto); --text-secondary: var(--suave);
   --border-color: var(--borda); --border-radius: var(--r-bloco);
-}
-/* tema mar: azul-marinho com destaque água */
-:root[data-tema="mar"] {
-  --fundo: #030812; --fundo-a: #0a1730; --fundo-b: #061022; --fundo-c: #030812;
-  --luz-1: rgba(56, 170, 224, 0.40); --luz-2: rgba(36, 84, 190, 0.50); --luz-3: rgba(40, 196, 190, 0.26); --luz-4: rgba(22, 54, 130, 0.52); --luz-5: rgba(40, 90, 160, 0.18);
-  --vidro: rgba(13, 27, 52, 0.62);
-  --vidro-forte: rgba(8, 18, 38, 0.9);
-  --vidro-realce: rgba(20, 42, 78, 0.74);
-  --trilho-fundo: rgba(8, 18, 38, 0.95);
-  --solido: #0f1f3a;
-  --veu: rgba(2, 5, 12, 0.84);
-  --janela: #0a1529;
-  --texto-rgb: 234, 243, 252;
-  --lima-rgb: 94, 228, 216;
-  --lima-forte: #9af6ec;
-  --sobre-lima: #04242b;
-  --info-rgb: 176, 190, 255;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -671,22 +654,20 @@ option { background: var(--solido); color: var(--texto); }
 }
 
 /* ---------- botões de relatório e troca de tema ---------- */
-.botao-baixar, .botao-tema { display: inline-flex; align-items: center; gap: 0.45rem; }
+.botao-baixar { display: inline-flex; align-items: center; gap: 0.45rem; }
 .botao-baixar svg { color: var(--lima); }
 .auditoria-header .botao-baixar { align-self: flex-start; margin-top: 0.3rem; }
 .botao-relatorio { align-self: flex-start; }
 .al-header h3 { flex: 1; min-width: 0; }
 .modal-acoes { display: flex; align-items: center; gap: 0.5rem; flex: none; }
-.inicio-tema { position: absolute; top: var(--margem); right: var(--margem); }
 .results-title { align-items: center; flex-wrap: wrap; }
 @media (max-width: 640px) {
-  .barra-arquivo .botao-tema { width: 2.75rem; padding: 0; justify-content: center; }
-  .barra-arquivo .botao-tema span, .modal-acoes .botao-baixar span { display: none; }
+  .modal-acoes .botao-baixar span { display: none; }
   .modal-acoes .botao-baixar { width: 2.6rem; padding: 0; justify-content: center; }
   .botao-relatorio { align-self: stretch; }
   .filter-group .botao-baixar { justify-content: center; }
 }
-@media print { .botao-baixar, .botao-tema, .botao-relatorio, .botao-seta { display: none !important; } }
+@media print { .botao-baixar, .botao-relatorio, .botao-seta { display: none !important; } }
 
 /* ---------- células clicáveis das tabelas (abrem o extrato) ---------- */
 .link-celula { display: inline-flex; align-items: center; gap: 0.35rem; max-width: min(34ch, 100%); padding: 0.2rem 0.5rem; margin: -0.2rem -0.5rem; border: 0; border-radius: 0.6rem; background: transparent; color: var(--texto); font-size: inherit; font-weight: 500; text-align: left; cursor: pointer; transition: background-color .15s, color .15s; }
