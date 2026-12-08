@@ -1,0 +1,128 @@
+import { useMemo, useState } from 'react';
+import { Car, Crosshair, LocateFixed, Plus, Trash2, UserRound } from 'lucide-react';
+import type { Operacao } from '../../hooks/useOperacao';
+import type { Auditor, Papel, Ponto } from '../../lib/operacao/tipos';
+import { centro, localizarCidade, novoId } from '../../lib/operacao/estado';
+import { MapaOperacao } from './MapaOperacao';
+import { SeletorDistrito } from './SeletorDistrito';
+
+/** Equipe do distrito: quem é motorista ou carona e de qual cidade sai. */
+export function OpEquipe({ op }: { op: Operacao }) {
+  const { estado, atualizar, distrito, distritos } = op;
+  const [nome, setNome] = useState('');
+  const [papel, setPapel] = useState<Papel>('carona');
+  const [marcando, setMarcando] = useState<string | null>(null);
+  const [buscando, setBuscando] = useState<string | null>(null);
+  const [aviso, setAviso] = useState('');
+
+  const equipe = useMemo(() => estado.auditores.filter(a => a.distrito === distrito).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), [estado.auditores, distrito]);
+  const unidades = useMemo(() => estado.unidades.filter(u => u.distrito === distrito), [estado.unidades, distrito]);
+  const referencia = useMemo(() => centro(unidades.flatMap(u => (u.local ? [u.local] : []))), [unidades]);
+  const motoristas = equipe.filter(a => a.papel === 'motorista' && a.ativo);
+  const lugares = motoristas.reduce((s, a) => s + (a.lugares ?? 4), 0);
+  const caronas = equipe.filter(a => a.papel === 'carona' && a.ativo).length;
+
+  const alterar = (id: string, mudanca: Partial<Auditor>) =>
+    atualizar(e => ({ ...e, auditores: e.auditores.map(a => (a.id === id ? { ...a, ...mudanca } : a)) }));
+
+  const adicionar = (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const n = nome.trim().toUpperCase();
+    if (!n || !distrito) return;
+    atualizar(e => ({ ...e, auditores: [...e.auditores, { id: novoId('aud'), nome: n, papel, distrito, ativo: true, lugares: papel === 'motorista' ? 4 : undefined }] }));
+    setNome('');
+  };
+
+  const localizar = async (a: Auditor) => {
+    if (!a.cidade?.trim()) return;
+    setBuscando(a.id);
+    const p = await localizarCidade(a.cidade, referencia);
+    setBuscando(null);
+    if (p) { alterar(a.id, { casa: p }); setAviso(''); }
+    else setAviso(`Não encontrei “${a.cidade}”. Use o botão de mira e clique no mapa para marcar a cidade de ${a.nome}.`);
+  };
+
+  const marcar = (p: Ponto) => { if (marcando) alterar(marcando, { casa: p }); setMarcando(null); };
+
+  return (
+    <div className="pagina">
+      <header className="pagina-cab">
+        <div>
+          <h1>Equipe</h1>
+          <p>Quem dirige, quem vai de carona e de qual cidade cada um sai. As rotas usam essas informações.</p>
+        </div>
+      </header>
+      <SeletorDistrito op={op} />
+      {distritos.length === 0 && <section className="cartao estado-vazio"><p className="fraco">Importe o mapa em <b>Unidades e mapa</b> para criar os distritos.</p></section>}
+
+      {distrito && (
+        <>
+          <section className="kpis kpis-3">
+            <div className="kpi"><span className="kpi-rot">Motoristas ativos</span><span className="kpi-val num">{motoristas.length}</span><span className="kpi-sub">{lugares} lugares para carona</span></div>
+            <div className="kpi"><span className="kpi-rot">Caronas ativos</span><span className="kpi-val num">{caronas}</span><span className="kpi-sub">{caronas > lugares ? <b className="txt-alerta">faltam {caronas - lugares} lugares</b> : 'lugares suficientes'}</span></div>
+            <div className="kpi"><span className="kpi-rot">Sem cidade no mapa</span><span className={`kpi-val num ${equipe.some(a => !a.casa) ? 'txt-alerta' : ''}`}>{equipe.filter(a => !a.casa).length}</span><span className="kpi-sub">precisam de localização para a rota</span></div>
+          </section>
+          {aviso && <div className="faixa-aviso erro" role="alert">{aviso}</div>}
+          {marcando && <div className="faixa-aviso destaque"><Crosshair size={16} /> Clique no mapa na cidade de <b>{equipe.find(a => a.id === marcando)?.nome}</b>. <button className="botao fantasma" onClick={() => setMarcando(null)}>Cancelar</button></div>}
+
+          <div className="op-layout">
+            <section className="cartao sem-pad">
+              <form className="linha-adicionar" onSubmit={adicionar}>
+                <input value={nome} onChange={e => setNome(e.target.value)} placeholder="Nome da pessoa" aria-label="Nome" />
+                <div className="alternar">
+                  <button type="button" aria-pressed={papel === 'motorista'} onClick={() => setPapel('motorista')}><Car size={15} /> Motorista</button>
+                  <button type="button" aria-pressed={papel === 'carona'} onClick={() => setPapel('carona')}><UserRound size={15} /> Carona</button>
+                </div>
+                <button className="botao primario" type="submit" disabled={!nome.trim()}><Plus size={16} /> Adicionar</button>
+              </form>
+              {equipe.length === 0 ? <p className="vazio pad">Ninguém neste distrito ainda. Adicione acima ou importe a escala na tela <b>Escala</b>.</p> : (
+                <div className="tabela-rolo">
+                  <table className="tabela-equipe">
+                    <thead><tr><th>Nome</th><th>Papel</th><th>Cidade de saída</th><th className="dir">Lugares</th><th>Distrito</th><th /></tr></thead>
+                    <tbody>
+                      {equipe.map(a => (
+                        <tr key={a.id} className={a.ativo ? '' : 'inativo'}>
+                          <td><strong>{a.nome}</strong>{!a.ativo && <span className="sub">inativo</span>}</td>
+                          <td>
+                            <div className="alternar mini">
+                              <button aria-pressed={a.papel === 'motorista'} onClick={() => alterar(a.id, { papel: 'motorista', lugares: a.lugares ?? 4 })} title="Motorista"><Car size={14} /></button>
+                              <button aria-pressed={a.papel === 'carona'} onClick={() => alterar(a.id, { papel: 'carona' })} title="Carona"><UserRound size={14} /></button>
+                            </div>
+                          </td>
+                          <td>
+                            <div className="cidade-campo">
+                              <input value={a.cidade ?? ''} placeholder="Ex.: Nova Prata" onChange={e => alterar(a.id, { cidade: e.target.value, casa: undefined })}
+                                onBlur={() => { if (a.cidade && !a.casa) localizar(a); }} aria-label={`Cidade de ${a.nome}`} />
+                              {a.casa ? <span className="ok-pino" title="Localizada no mapa"><LocateFixed size={14} /></span>
+                                : <button className="botao-icone" title="Localizar cidade" disabled={!a.cidade || buscando === a.id} onClick={() => localizar(a)}><LocateFixed size={14} /></button>}
+                              <button className="botao-icone" title="Marcar no mapa" onClick={() => setMarcando(a.id)}><Crosshair size={14} /></button>
+                            </div>
+                          </td>
+                          <td className="dir">{a.papel === 'motorista' ? (
+                            <input className="num-curto" type="number" min={0} max={8} value={a.lugares ?? 4} onChange={e => alterar(a.id, { lugares: Number(e.target.value) })} aria-label="Lugares livres" />
+                          ) : <span className="fraco">—</span>}</td>
+                          <td>
+                            <select value={a.distrito} onChange={e => alterar(a.id, { distrito: e.target.value })} aria-label="Distrito">
+                              {distritos.map(d => <option key={d} value={d}>{d}</option>)}
+                            </select>
+                          </td>
+                          <td className="nowrap">
+                            <label className="interruptor" title={a.ativo ? 'Ativo' : 'Inativo'}><input type="checkbox" checked={a.ativo} onChange={e => alterar(a.id, { ativo: e.target.checked })} /><span /></label>
+                            <button className="botao-icone" title="Remover" onClick={() => { if (confirm(`Remover ${a.nome}?`)) atualizar(e => ({ ...e, auditores: e.auditores.filter(x => x.id !== a.id) })); }}><Trash2 size={14} /></button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+            <section className="cartao sem-pad mapa-cartao">
+              <MapaOperacao unidades={unidades} auditores={equipe} aoClicar={marcando ? marcar : undefined} altura={480} />
+            </section>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

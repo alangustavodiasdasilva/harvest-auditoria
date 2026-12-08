@@ -15,6 +15,13 @@ import { PainelAlertas } from './components/PainelAlertas';
 import { PainelComparativo } from './components/PainelComparativo';
 import { Extrato } from './components/Extrato';
 import { Mapas } from './components/Mapas';
+import { OpUnidades } from './components/operacao/OpUnidades';
+import { OpEquipe } from './components/operacao/OpEquipe';
+import { OpEscala } from './components/operacao/OpEscala';
+import { OpRotas } from './components/operacao/OpRotas';
+import { useOperacao } from './hooks/useOperacao';
+import { casarUnidade } from './lib/operacao/unidades';
+import type { IndicadorUnidade } from './lib/operacao/cores';
 
 interface Sessao { arquivo: string; importadoEm: number; cargas: Carga[] }
 
@@ -46,6 +53,7 @@ export default function App() {
   const [limite, setLimite] = useState(PAGINA_CARTOES);
   const [aberta, setAberta] = useState<Entidade | null>(null);
   const entrada = useRef<HTMLInputElement>(null);
+  const op = useOperacao();
 
   // reabre a última planilha analisada neste navegador
   useEffect(() => {
@@ -112,7 +120,31 @@ export default function App() {
     return `${datas} · ${filtros.filial ? nomeFilial(filtros.filial) : 'todas as filiais'}`;
   }, [filtros, limites]);
 
-  const precisaDados = aba !== 'mapas';
+  // números da auditoria de cargas de cada unidade do mapa (cruzando filial ↔ unidade pelo CNPJ/nome)
+  const filiaisCargas = useMemo(() => (completa?.filiais ?? []).map(f => ({ nome: nomeFilial(f.nome), cnpj: f.cnpj })), [completa]);
+  const indicadores = useMemo(() => {
+    const r: Record<string, IndicadorUnidade> = {};
+    if (!completa || !op.estado.unidades.length) return r;
+    const emAlerta = new Set(completa.alertas.map(a => a.produtor));
+    const peso = new Map<string, { neg: number; testado: number }>();
+    for (const f of completa.filiais) {
+      const u = casarUnidade(f.nome, op.estado.unidades);
+      if (!u) continue;
+      const i = r[u.id] ?? { cargas: 0, pctNegativa: 0, alertas: 0, volumeT: 0 };
+      const p = peso.get(u.id) ?? { neg: 0, testado: 0 };
+      i.cargas += f.totalCargas;
+      i.volumeT += f.pesoTotalEntregue / 1000;
+      i.alertas += f.subitems.filter(n => emAlerta.has(n)).length;
+      p.neg += f.pesoNegativas;
+      p.testado += f.pesoNegativas + f.pesoPositivas + f.pesoDeclaradas;
+      i.pctNegativa = p.testado ? Math.round((p.neg / p.testado) * 100) : 0;
+      r[u.id] = i;
+      peso.set(u.id, p);
+    }
+    return r;
+  }, [completa, op.estado.unidades]);
+
+  const precisaDados = !aba.startsWith('op-') && aba !== 'mapas';
   const mostrarFiltros = analise && completa && ['geral', 'filial', 'produtor', 'auditoria'].includes(aba);
 
   return (
@@ -235,10 +267,14 @@ export default function App() {
             )}
 
             {aba === 'mapas' && <Mapas />}
+            {aba === 'op-unidades' && <OpUnidades op={op} filiais={filiaisCargas} indicadores={indicadores} />}
+            {aba === 'op-equipe' && <OpEquipe op={op} />}
+            {aba === 'op-escala' && <OpEscala op={op} />}
+            {aba === 'op-rotas' && <OpRotas op={op} />}
           </>
         )}
 
-        {sessao && aba !== 'mapas' && (
+        {sessao && precisaDados && (
           <footer className="rodape so-tela">
             <button className="link-acao" onClick={descartar}>Fechar planilha e apagar do navegador</button>
           </footer>
