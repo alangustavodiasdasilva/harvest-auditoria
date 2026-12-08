@@ -107,3 +107,11 @@ describe('KMZ', () => {
     expect(() => lerBytesMapa(zipSync({ 'a.txt': strToU8('oi') }))).toThrow(/\.kml/);
   });
 });
+
+describe('KML exportado com link de rede', () => {
+  it('explica que é preciso exportar de novo sem o link de rede', async () => {
+    const { lerBytesMapa, ERRO_LINK_DE_REDE } = await import('./kml');
+    const xml = '<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Distrito</name><NetworkLink><name>Distrito</name><Link><href><![CDATA[https://www.google.com/maps/d/u/0/kml?forcekml=1&mid=X]]></href></Link></NetworkLink></Document></kml>';
+    expect(() => lerBytesMapa(new TextEncoder().encode(xml))).toThrow(ERRO_LINK_DE_REDE);
+  });
+});

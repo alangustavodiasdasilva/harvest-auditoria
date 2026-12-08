@@ -2,7 +2,7 @@ import type { ConfigModulo, ConfigViagem, Ponto, TipoModulo } from './tipos';
 
 /** Horários padrão dos módulos (da planilha de rotas, versão nova). Editáveis na interface. */
 export const MODULOS_PADRAO: Record<TipoModulo, ConfigModulo> = {
-  '8h': { tipo: '8h', rotulo: '8h (07:00–17:00)', horas: 8, entrada: 7 * 60, saida: 17 * 60, almoco: { inicio: 11 * 60 + 30, fim: 13 * 60 } },
+  '8h': { tipo: '8h', rotulo: '8h (07:00–17:00, com almoço)', horas: 8, entrada: 7 * 60, saida: 17 * 60, almoco: { inicio: 11 * 60 + 30, fim: 13 * 60 } },
   '4h-manha': { tipo: '4h-manha', rotulo: '4h manhã (08:00–12:00)', horas: 4, entrada: 8 * 60, saida: 12 * 60 },
   '4h-noite': { tipo: '4h-noite', rotulo: '4h noite (17:00–21:00)', horas: 4, entrada: 17 * 60, saida: 21 * 60 },
 };

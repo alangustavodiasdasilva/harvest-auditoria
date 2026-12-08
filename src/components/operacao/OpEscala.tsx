@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { CalendarRange, FileUp, Plus, Settings2, Trash2, X } from 'lucide-react';
 import type { Operacao } from '../../hooks/useOperacao';
 import type { Auditor, Dia, Escala, TipoModulo, Turno, Unidade } from '../../lib/operacao/tipos';
@@ -9,6 +9,7 @@ import { lerEscalaPlanilha, type EscalaImportada } from '../../lib/operacao/impo
 import { casarUnidade } from '../../lib/operacao/unidades';
 import { converterImportada } from '../../lib/operacao/escala';
 import { ConfigEscala } from './ConfigEscala';
+import { canonDistrito } from '../../lib/operacao/pendentes';
 import { SeletorDistrito } from './SeletorDistrito';
 
 const TIPOS: TipoModulo[] = ['8h', '4h-manha', '4h-noite'];
@@ -44,26 +45,31 @@ export function OpEscala({ op }: { op: Operacao }) {
     const comDados = wb.SheetNames.filter(n => linhas[n].length > 2);
     const aba = comDados[comDados.length - 1] ?? wb.SheetNames[0];
     setImp({ arquivo: f.name, abas: wb.SheetNames, aba, linhas, resultado: lerEscalaPlanilha(linhas[aba]) });
-    setDistritoImp(distrito || 'Geral');
+    setDistritoImp(distrito);
     setAviso(null);
   };
 
   const trocarAba = (aba: string) => imp && setImp({ ...imp, aba, resultado: lerEscalaPlanilha(imp.linhas[aba]) });
 
   const aplicarImportacao = () => {
-    const alvo = distritoImp.trim();
-    if (!imp || !alvo) return;
-    aplicarEm(alvo);
+    if (!imp || !distritoImp.trim()) return;
+    aplicarEm(canonDistrito(distritoImp, op.distritos));
   };
 
   const aplicarEm = (distrito: string) => {
     if (!imp) return;
     const r = imp.resultado;
     // pessoas novas entram no distrito; papel vem do nome "(MOTORISTA)/(CARONA)"
+    // quem já existe em outro distrito vem para este (a escala importada é deste distrito)
     const auditores: Auditor[] = [...estado.auditores];
+    const vindos: string[] = [];
     for (const p of r.auditores) {
-      const existente = auditores.find(a => normalizarNome(a.nome) === normalizarNome(p.nome));
-      if (existente) { if (p.papel && existente.papel !== p.papel) Object.assign(existente, { papel: p.papel }); continue; }
+      const i = auditores.findIndex(a => normalizarNome(a.nome) === normalizarNome(p.nome));
+      if (i >= 0) {
+        if (auditores[i].distrito !== distrito) vindos.push(`${auditores[i].nome} (de ${auditores[i].distrito})`);
+        auditores[i] = { ...auditores[i], distrito, papel: p.papel ?? auditores[i].papel, lugares: (p.papel ?? auditores[i].papel) === 'motorista' ? (auditores[i].lugares ?? 4) : auditores[i].lugares };
+        continue;
+      }
       auditores.push({ id: idAuditor(p.nome, auditores.map(a => a.id)), nome: p.nome, papel: p.papel ?? 'carona', distrito, ativo: true, lugares: p.papel === 'motorista' ? 4 : undefined });
     }
     // unidades citadas que não existem no mapa viram unidades sem localização neste distrito
@@ -76,14 +82,19 @@ export function OpEscala({ op }: { op: Operacao }) {
     }
     const preferidas = [...unidadesTodas.filter(u => u.distrito === distrito), ...unidadesTodas.filter(u => u.distrito !== distrito)];
     const { escala: nova, avisos } = converterImportada({ importada: r, auditores, unidades: preferidas, distrito, modulos: estado.modulos });
+    // os turnos antigos de quem mudou de distrito saem das outras escalas
+    const idsEscala = new Set(nova.turnos.map(t => t.auditorId));
     atualizar(e => ({ ...e, auditores, unidades: unidadesTodas, distritoAtual: distrito, distritosExtras: [...new Set([...e.distritosExtras, distrito])],
-      escalas: { ...e.escalas, [distrito]: { ...nova, semana: imp.arquivo } } }));
+      escalas: {
+        ...Object.fromEntries(Object.entries(e.escalas).map(([d, esc]) => [d, { ...esc, turnos: esc.turnos.filter(t => !idsEscala.has(t.auditorId)), folgas: esc.folgas.filter(f => !idsEscala.has(f.auditorId)) }])),
+        [distrito]: { ...nova, semana: imp.arquivo },
+      } }));
     setImp(null);
     const pessoasNovas = auditores.length - estado.auditores.length;
     setAviso({
       tipo: 'ok',
-      texto: `Escala importada: ${nova.turnos.length} turnos de ${r.auditores.length} pessoas.${pessoasNovas ? ` ${pessoasNovas} pessoa(s) nova(s) na equipe — confira motorista/carona e cidade na tela Equipe.` : ''}${criadas.length ? ` ${criadas.length} unidade(s) não estavam no mapa e foram criadas sem localização.` : ''}`,
-      lista: [...avisos, ...r.avisos],
+      texto: `Escala importada: ${nova.turnos.length} turnos de ${r.auditores.length} pessoas.${pessoasNovas ? ` ${pessoasNovas} pessoa(s) nova(s) na equipe — confira motorista/carona e cidade na tela Equipe.` : ''}${criadas.length ? ` ${criadas.length} unidade(s) não estavam no cadastro e foram criadas sem localização — marque no mapa em Unidades.` : ''}${vindos.length ? ` ${vindos.length} pessoa(s) vieram de outro distrito.` : ''}`,
+      lista: [...vindos.map(v => `Mudou para ${distrito}: ${v}`), ...avisos, ...r.avisos],
     });
   };
 
@@ -92,8 +103,12 @@ export function OpEscala({ op }: { op: Operacao }) {
   const folga = (auditorId: string, dia: Dia) => escala.folgas.some(f => f.auditorId === auditorId && f.dia === dia);
   const horasSemana = (auditorId: string) => escala.turnos.filter(t => t.auditorId === auditorId).reduce((s, t) => s + t.horas, 0);
 
+  const [erroTurno, setErroTurno] = useState('');
   const adicionarTurno = (auditorId: string, dia: Dia, unidadeId: string, tipo: TipoModulo) => {
     const m = estado.modulos[tipo];
+    const choque = turnosDe(auditorId, dia).find(t => m.entrada < t.saida && t.entrada < m.saida);
+    if (choque) { setErroTurno(`Esse módulo (${hhmm(m.entrada)}–${hhmm(m.saida)}) bate com o turno das ${hhmm(choque.entrada)}–${hhmm(choque.saida)} em ${nomeUnidade.get(choque.unidadeId) ?? 'outra unidade'}. Remova um deles antes.`); return; }
+    setErroTurno('');
     const t: Turno = { id: novoId('tur'), dia, auditorId, unidadeId, horas: m.horas, entrada: m.entrada, saida: m.saida, almoco: m.almoco };
     salvarEscala({ ...escala, turnos: [...escala.turnos, t], folgas: escala.folgas.filter(f => !(f.auditorId === auditorId && f.dia === dia)) });
   };
@@ -104,6 +119,15 @@ export function OpEscala({ op }: { op: Operacao }) {
   });
 
   const sel = celula && equipe.find(a => a.id === celula.auditorId);
+  const abrirCelula = (c: { auditorId: string; dia: Dia } | null) => { setCelula(c); setErroTurno(''); };
+
+  // Esc fecha o editor da célula
+  useEffect(() => {
+    if (!celula) return;
+    const tecla = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setCelula(null); };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [celula]);
 
   return (
     <div className="pagina">
@@ -145,8 +169,9 @@ export function OpEscala({ op }: { op: Operacao }) {
               <div><dt>Turnos</dt><dd className="num">{imp.resultado.turnos.length}</dd></div>
               <div><dt>Unidades citadas</dt><dd className="num">{imp.resultado.unidadesCitadas.length}</dd></div>
             </div>
-            <button className="botao primario" onClick={aplicarImportacao} disabled={!distritoImp.trim() || !imp.resultado.turnos.length}>Importar para {distritoImp.trim() || '…'}</button>
+            <button className="botao primario" onClick={aplicarImportacao} disabled={!distritoImp.trim() || !imp.resultado.turnos.length}>{distritoImp.trim() ? `Importar para ${distritoImp.trim()}` : 'Informe o distrito'}</button>
           </div>
+          {imp.resultado.turnos.length === 0 && <p className="aviso-erro" role="alert">Não reconheci uma escala nesta aba. A planilha precisa ter os dias da semana no topo e, para cada dia, as colunas Unidade, Módulo, Entrada e Saída. Tente outra aba ou confira o arquivo.</p>}
           <p className="ajuda">Marque o papel na frente do nome na planilha, por exemplo <b>JOÃO (MOTORISTA)</b> ou <b>MARIA (CARONA)</b>. Quem estiver sem marcação entra como carona e pode ser ajustado na tela Equipe.</p>
           {imp.resultado.avisos.length > 0 && <details className="avisos"><summary>{imp.resultado.avisos.length} aviso(s) na leitura</summary><ul>{imp.resultado.avisos.map((a, i) => <li key={i}>{a}</li>)}</ul></details>}
         </section>
@@ -172,14 +197,15 @@ export function OpEscala({ op }: { op: Operacao }) {
                 </thead>
                 <tbody>
                   {equipe.map(a => (
-                    <tr key={a.id}>
-                      <td className="ge-pessoa"><strong>{a.nome}</strong><span className={`papel ${a.papel}`}>{a.papel === 'motorista' ? 'Motorista' : 'Carona'}</span></td>
+                    <Fragment key={a.id}>
+                    <tr className={a.ativo ? '' : 'inativo'}>
+                      <td className="ge-pessoa"><strong>{a.nome}</strong><span className={`papel ${a.papel}`}>{a.papel === 'motorista' ? 'Motorista' : 'Carona'}</span>{!a.ativo && <span className="papel inativa" title="Pessoa inativa: fica fora das rotas e da geração">Inativa</span>}</td>
                       {DIAS_IDX.map(d => {
                         const ts = turnosDe(a.id, d);
                         const ativa = celula?.auditorId === a.id && celula.dia === d;
                         return (
                           <td key={d} className={`ge-celula ${ativa ? 'ativa' : ''}`}>
-                            <button className="ge-botao" onClick={() => setCelula(ativa ? null : { auditorId: a.id, dia: d })} aria-label={`${a.nome}, ${DIAS[d]}`}>
+                            <button className="ge-botao" onClick={() => abrirCelula(ativa ? null : { auditorId: a.id, dia: d })} aria-label={`${a.nome}, ${DIAS[d]}`}>
                               {folga(a.id, d) ? <span className="ge-folga">Folga</span>
                                 : ts.length === 0 ? <span className="ge-vazio">—</span>
                                 : ts.map(t => (
@@ -192,14 +218,10 @@ export function OpEscala({ op }: { op: Operacao }) {
                           </td>
                         );
                       })}
-                      <td className="dir num"><b className={horasSemana(a.id) > 44 ? 'txt-alerta' : ''}>{horasSemana(a.id)}h</b></td>
+                      <td className="dir num"><b className={horasSemana(a.id) > (estado.cargas[distrito]?.maxHorasSemana || 44) ? 'txt-alerta' : ''}>{horasSemana(a.id)}h</b></td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {celula && sel && (
+                    {celula && sel && celula.auditorId === a.id && (
+                      <tr className="linha-editor"><td colSpan={9}>
             <div className="editor-celula">
               <div className="ec-cab">
                 <strong>{sel.nome} · {DIAS[celula.dia]}</strong>
@@ -213,8 +235,18 @@ export function OpEscala({ op }: { op: Operacao }) {
                   </li>
                 ))}
               </ul>
-              <NovoTurno unidades={unidades} onAdicionar={(u, tipo) => adicionarTurno(sel.id, celula.dia, u, tipo)} />
+              {unidades.length === 0
+                ? <p className="aviso-erro">Este distrito ainda não tem unidades. Cadastre em <b>Unidades e mapa</b> para poder criar turnos.</p>
+                : <NovoTurno unidades={unidades} onAdicionar={(u, tipo) => adicionarTurno(sel.id, celula.dia, u, tipo)} />}
+              {erroTurno && <p className="aviso-erro" role="alert">{erroTurno}</p>}
               <button className="link-acao" onClick={() => marcarFolga(sel.id, celula.dia)}>Marcar folga neste dia</button>
+            </div>
+                      </td></tr>
+                    )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </section>

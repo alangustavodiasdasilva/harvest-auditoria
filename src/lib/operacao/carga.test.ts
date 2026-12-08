@@ -44,3 +44,20 @@ describe('carga semanal em horas', () => {
     expect(demandasDaCarga(CARGA_PADRAO, [], MODULOS_PADRAO).avisos[0]).toMatch(/unidades/);
   });
 });
+
+describe('rodízio entre unidades', () => {
+  it('com mais unidades que dias, todas recebem antes de alguém repetir', () => {
+    const muitas = Array.from({ length: 15 }, (_, i) => U(`u${String(i).padStart(2, '0')}`));
+    const c: CargaSemanal = { ...CARGA_PADRAO, distrito: { '8h': 160, '4h-manha': 0, '4h-noite': 0 } };
+    const { demandas } = demandasDaCarga(c, muitas, MODULOS_PADRAO);
+    const porUnidade = muitas.map(u => soma(demandas.filter(d => d.unidadeId === u.id)));
+    expect(Math.min(...porUnidade)).toBe(1);
+    expect(Math.max(...porUnidade)).toBe(2);
+    expect(soma(demandas)).toBe(20);
+  });
+  it('avisa quando há menos módulos que unidades', () => {
+    const muitas = Array.from({ length: 5 }, (_, i) => U(`u${i}`));
+    const { avisos } = demandasDaCarga({ ...CARGA_PADRAO, distrito: { '8h': 16, '4h-manha': 0, '4h-noite': 0 } }, muitas, MODULOS_PADRAO);
+    expect(avisos.join(' ')).toMatch(/3 unidade\(s\) ficam sem/);
+  });
+});

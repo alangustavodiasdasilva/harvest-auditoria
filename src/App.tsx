@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LayoutGrid, Rows3, Search, X } from 'lucide-react';
 import type { Carga, Entidade } from './lib/tipos';
-import { agregar, lerLinhas, linhasParaCargas } from './lib/planilha';
-import { apagarSessao, carregarSessao, salvarSessao } from './lib/armazenamento';
+import { agregar, lerLinhas, linhasParaCargas, validarPlanilhaCargas } from './lib/planilha';
+import { apagarDadosAntigos } from './lib/armazenamento';
 import { FILTROS_VAZIOS, filtrarCargas, intervaloDatas, type Filtros } from './lib/filtros';
 import { nomeFilial, num } from './lib/formato';
 import { Lateral, type Aba } from './components/Lateral';
@@ -15,6 +15,7 @@ import { PainelAlertas } from './components/PainelAlertas';
 import { PainelComparativo } from './components/PainelComparativo';
 import { Extrato } from './components/Extrato';
 import { Mapas } from './components/Mapas';
+import { OpInicio } from './components/operacao/OpInicio';
 import { OpUnidades } from './components/operacao/OpUnidades';
 import { OpEquipe } from './components/operacao/OpEquipe';
 import { OpEscala } from './components/operacao/OpEscala';
@@ -26,6 +27,7 @@ import type { IndicadorUnidade } from './lib/operacao/cores';
 interface Sessao { arquivo: string; importadoEm: number; cargas: Carga[] }
 
 const PAGINA_CARTOES = 48;
+const ABAS: Aba[] = ['geral', 'filial', 'produtor', 'auditoria', 'comparativo', 'op-inicio', 'op-unidades', 'op-equipe', 'op-escala', 'op-rotas', 'mapas'];
 const dataBR = (iso: string) => iso.split('-').reverse().join('/');
 
 function filtrarEntidades(lista: Entidade[], termo: string) {
@@ -42,11 +44,13 @@ function filtrarEntidades(lista: Entidade[], termo: string) {
 
 export default function App() {
   const [sessao, setSessao] = useState<Sessao | null>(null);
-  const [restaurando, setRestaurando] = useState(true);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
 
-  const [aba, setAba] = useState<Aba>('geral');
+  // a tela aberta é lembrada ao recarregar (só o nome da tela; nenhum dado de produtor)
+  const [aba, setAba] = useState<Aba>(() => {
+    try { const a = localStorage.getItem('harvest.tela'); return a && ABAS.includes(a as Aba) ? (a as Aba) : 'geral'; } catch { return 'geral'; }
+  });
   const [filtros, setFiltros] = useState<Filtros>(FILTROS_VAZIOS);
   const [busca, setBusca] = useState('');
   const [modo, setModo] = useState<'tabela' | 'cartoes'>('tabela');
@@ -55,26 +59,24 @@ export default function App() {
   const entrada = useRef<HTMLInputElement>(null);
   const op = useOperacao();
 
-  // reabre a última planilha analisada neste navegador
-  useEffect(() => {
-    carregarSessao().then(s => {
-      if (s?.cargas?.length) setSessao(s);
-      setRestaurando(false);
-    });
-  }, []);
+  // LGPD: a planilha de cargas (dados de produtores) fica só na memória da aba e some ao fechar ou recarregar.
+  // Versões antigas gravavam uma cópia no navegador; ela é apagada aqui.
+  useEffect(() => { apagarDadosAntigos(); }, []);
 
   const enviar = async (f: File) => {
     setCarregando(true);
     setErro('');
     try {
-      const cargas = linhasParaCargas(await lerLinhas(f));
+      const linhas = await lerLinhas(f);
+      const invalida = validarPlanilhaCargas(linhas);
+      if (invalida) throw new Error(invalida);
+      const cargas = linhasParaCargas(linhas);
       if (cargas.length === 0) throw new Error('Nenhuma carga encontrada na planilha.');
       const nova = { arquivo: f.name, importadoEm: Date.now(), cargas };
       setSessao(nova);
       setFiltros(FILTROS_VAZIOS);
       setAberta(null);
       irPara('geral');
-      salvarSessao(nova);
     } catch (err) {
       console.error(err);
       setErro(err instanceof Error && err.message ? err.message : 'Não foi possível ler o arquivo. Verifique se é a planilha correta.');
@@ -84,15 +86,15 @@ export default function App() {
   };
 
   const descartar = () => {
-    if (!confirm('Fechar a planilha atual? Ela deixa de ficar salva neste navegador.')) return;
+    if (!confirm('Fechar a planilha atual? Os dados saem da tela e nada fica guardado.')) return;
     setSessao(null);
     setAberta(null);
     setFiltros(FILTROS_VAZIOS);
-    apagarSessao();
   };
 
   function irPara(nova: Aba) {
     setAba(nova);
+    try { localStorage.setItem('harvest.tela', nova); } catch { /* sem armazenamento */ }
     setBusca('');
     setLimite(PAGINA_CARTOES);
   }
@@ -169,7 +171,7 @@ export default function App() {
         {erro && sessao && <div className="faixa-aviso erro" role="alert">{erro} <button className="botao fantasma" onClick={() => setErro('')}><X size={14} /></button></div>}
 
         {precisaDados && !analise ? (
-          restaurando ? <div className="pagina"><p className="fraco">Carregando…</p></div> : (
+          (
             <section className="inicio">
               <span className="selo">Painel de segurança e qualidade</span>
               <h1>Análise integrada de cargas</h1>
@@ -184,7 +186,7 @@ export default function App() {
                 onArquivo={enviar}
               />
               {erro && <p className="aviso-erro" role="alert">{erro}</p>}
-              <p className="inicio-nota">Tudo é processado no seu navegador: a planilha não é enviada para nenhum servidor.</p>
+              <p className="inicio-nota">Proteção de dados: a planilha é lida só neste navegador, não é enviada a nenhum servidor e não fica gravada. Ao fechar ou recarregar a página, os dados dos produtores somem.</p>
             </section>
           )
         ) : (
@@ -267,16 +269,17 @@ export default function App() {
             )}
 
             {aba === 'mapas' && <Mapas />}
+            {aba === 'op-inicio' && <OpInicio op={op} onIr={irPara} />}
             {aba === 'op-unidades' && <OpUnidades op={op} filiais={filiaisCargas} indicadores={indicadores} />}
             {aba === 'op-equipe' && <OpEquipe op={op} />}
             {aba === 'op-escala' && <OpEscala op={op} />}
-            {aba === 'op-rotas' && <OpRotas op={op} />}
+            {aba === 'op-rotas' && <OpRotas op={op} onIr={irPara} />}
           </>
         )}
 
         {sessao && precisaDados && (
           <footer className="rodape so-tela">
-            <button className="link-acao" onClick={descartar}>Fechar planilha e apagar do navegador</button>
+            <button className="link-acao" onClick={descartar}>Fechar planilha (os dados dos produtores não ficam gravados)</button>
           </footer>
         )}
       </main>

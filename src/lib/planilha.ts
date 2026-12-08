@@ -148,6 +148,24 @@ function calcularPico(lista: Entidade[]) {
   }
 }
 
+/**
+ * Confere se as linhas parecem a planilha de acompanhamento de cargas.
+ * Devolve a mensagem de erro, ou null quando está tudo certo.
+ */
+export function validarPlanilhaCargas(linhas: Linha[]): string | null {
+  if (!linhas.length) return 'A planilha não tem linhas de dados.';
+  const amostra = linhas.slice(0, 50);
+  const tem = (cols: string[]) => amostra.some(l => { const v = getVal(l, cols); return v !== null && v !== undefined && v !== ''; });
+  const faltam = [
+    !tem(COL.produtor) && 'Produtor',
+    !tem(COL.peso) && 'Peso líquido',
+    !tem(COL.documento) && 'Número do documento (romaneio)',
+    !tem(COL.teste) && 'Resultado do teste',
+  ].filter(Boolean);
+  // aceita a falta de uma coluna (planilhas variam), mas não de duas ou mais
+  return faltam.length >= 2 ? `Esta não parece ser a planilha de acompanhamento de cargas. Não encontrei as colunas: ${faltam.join(', ')}.` : null;
+}
+
 /** Converte as linhas da planilha em cargas (uma por linha). */
 export function linhasParaCargas(linhas: Linha[]): Carga[] {
   return linhas.map((linha, i) => {

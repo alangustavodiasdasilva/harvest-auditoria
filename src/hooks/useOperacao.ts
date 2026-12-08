@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type EstadoOperacao, gravarEstado, lerEstado, listarDistritos } from '../lib/operacao/estado';
+import { canonDistrito } from '../lib/operacao/pendentes';
 
 /** Estado da operação (unidades, equipe, escalas) salvo no navegador. */
 export function useOperacao() {
@@ -8,9 +9,12 @@ export function useOperacao() {
 
   const atualizar = useCallback((fn: (e: EstadoOperacao) => EstadoOperacao) => setEstado(e => fn(e)), []);
   const criarDistrito = useCallback((nome: string) => {
-    const n = nome.trim();
-    if (!n) return;
-    setEstado(e => ({ ...e, distritoAtual: n, distritosExtras: [...new Set([...e.distritosExtras, n])] }));
+    if (!nome.trim()) return;
+    // "nova prata" e "Nova Prata" são o mesmo distrito
+    setEstado(e => {
+      const n = canonDistrito(nome, listarDistritos(e));
+      return { ...e, distritoAtual: n, distritosExtras: [...new Set([...e.distritosExtras, n])] };
+    });
   }, []);
   const distritos = useMemo(() => listarDistritos(estado), [estado]);
   const distrito = distritos.includes(estado.distritoAtual) ? estado.distritoAtual : (distritos[0] ?? '');

@@ -152,3 +152,14 @@ describe('lerLinhas', () => {
     await expect(lerLinhas(new File([buf], 'a.xlsx'))).rejects.toThrow(/vazia/);
   });
 });
+
+describe('validação da planilha de cargas', () => {
+  it('aceita a planilha certa e recusa outras', async () => {
+    const { validarPlanilhaCargas } = await import('./planilha');
+    expect(validarPlanilhaCargas([linha({})])).toBeNull();
+    expect(validarPlanilhaCargas([{ Nome: 'ANA', Papel: 'MOTORISTA', Distrito: 'X' }])).toMatch(/não parece/);
+    expect(validarPlanilhaCargas([{ ROMANEIO: 1, PRODUTOR: 'X', PESO: 100 }])).toBeNull();
+    expect(validarPlanilhaCargas([{ ROMANEIO: 1, PRODUTOR: 'X', PLACA: 'A' }])).toMatch(/Peso líquido, Resultado do teste/);
+    expect(validarPlanilhaCargas([])).toMatch(/linhas/);
+  });
+});

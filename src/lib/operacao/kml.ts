@@ -224,9 +224,19 @@ function ehZip(b: Uint8Array): boolean {
 }
 
 /** Lê KML ou KMZ a partir dos bytes do arquivo (detecta o zip pela assinatura "PK"). */
+/** Mensagem para o KML exportado com "Manter os dados atualizados com o link de rede", que não traz os pontos. */
+export const ERRO_LINK_DE_REDE = 'Este arquivo só tem um link para o mapa online, sem os pontos. No My Maps, exporte de novo para KML/KMZ com "Mapa inteiro" e DESMARQUE a opção "Manter os dados atualizados com o link de rede".';
+
+/** Lê o KML e, se ele não tiver pontos mas tiver um NetworkLink, explica como exportar de novo. */
+function lerKmlComDiagnostico(xml: string): PontoKml[] {
+  const pontos = lerKml(xml);
+  if (!pontos.length && /<(?:\w+:)?NetworkLink[\s>]/i.test(xml)) throw new Error(ERRO_LINK_DE_REDE);
+  return pontos;
+}
+
 export function lerBytesMapa(bytes: Uint8Array): PontoKml[] {
   const dec = new TextDecoder('utf-8');
-  if (!ehZip(bytes)) return lerKml(dec.decode(bytes));
+  if (!ehZip(bytes)) return lerKmlComDiagnostico(dec.decode(bytes));
   const arquivos = unzipSync(bytes, { filter: (f) => f.name.toLowerCase().endsWith('.kml') });
   const nomes = Object.keys(arquivos);
   if (!nomes.length) throw new Error('O KMZ não contém nenhum arquivo .kml.');
@@ -235,7 +245,7 @@ export function lerBytesMapa(bytes: Uint8Array): PontoKml[] {
     const pa = a.toLowerCase() === 'doc.kml' ? 0 : 1, pb = b.toLowerCase() === 'doc.kml' ? 0 : 1;
     return pa - pb || a.split('/').length - b.split('/').length || a.localeCompare(b);
   });
-  return lerKml(dec.decode(arquivos[nomes[0]]));
+  return lerKmlComDiagnostico(dec.decode(arquivos[nomes[0]]));
 }
 
 /** Lê um arquivo .kml ou .kmz escolhido pelo usuário. */

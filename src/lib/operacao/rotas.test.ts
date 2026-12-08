@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODULOS_PADRAO } from './config';
-import { planejarDia, planejarSemana, type EntradaPlano } from './rotas';
+import { planejarDia, planejarSemana, type EntradaPlano, SEM_CIDADE } from './rotas';
 import type { Auditor, Dia, Parada, Ponto, TipoModulo, Turno, Unidade } from './tipos';
 
 // Pontos sintéticos perto de -28.9 / -51.6 (0,01° de latitude ≈ 1,1 km).
@@ -175,11 +175,11 @@ describe('planejarDia', () => {
     expect(() => { plano = planejarDia(entradaPlano); }).not.toThrow();
     expect(plano!.itinerarios.map(i => i.motoristaId)).toEqual(['m1']);
     expect(plano!.pendencias.map(p => [p.auditorId, p.motivo])).toEqual([
-      ['c1', 'Auditor sem cidade cadastrada'],
-      ['c1', 'Auditor sem cidade cadastrada'],
-      ['c2', 'Unidade sem localização no mapa'],
-      ['c2', 'Unidade sem localização no mapa'],
-      ['m2', 'Auditor sem cidade cadastrada'],
+      ['c1', SEM_CIDADE],
+      ['c1', SEM_CIDADE],
+      ['c2', 'Unidade sem localização no mapa: Unidade usemmapa'],
+      ['c2', 'Unidade sem localização no mapa: Unidade usemmapa'],
+      ['m2', SEM_CIDADE],
     ]);
   });
 

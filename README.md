@@ -23,10 +23,10 @@ Painel web para auditar o relatório de acompanhamento de cargas. Tudo roda no n
 | **Escala** | Semana por pessoa com módulos de 8h (07–17), 4h manhã (08–12) e 4h noite (17–21). Importa a planilha de rotas (papel no nome: `NOME (MOTORISTA)` / `NOME (CARONA)`), edita na grade ou gera a partir da demanda de módulos por unidade e dia |
 | **Rotas** | Para cada dia: quem leva quem na ida, nas trocas de unidade no almoço e na volta, com horários, km e o desenho no mapa. Mostra quem ficou sem carona e por quê. Exporta para `.xlsx` |
 
-Os dados da operação ficam salvos no navegador (localStorage).
+Os dados da operação (unidades, equipe, escala) ficam salvos no navegador (localStorage) e podem ser copiados para outro computador em **Operação → Início → Cópia dos dados**.
 
 - **Filtros globais** de período e filial valem para todas as telas de análise.
-- A última planilha fica **salva no navegador** (IndexedDB): recarregar a página não perde a análise.
+- **LGPD:** a planilha de cargas (nomes e CPF/CNPJ de produtores) é lida só no navegador, não é enviada a nenhum servidor e **não é gravada**: some ao fechar ou recarregar a página.
 - Extrato, divergências e comparativo podem ser **exportados para `.xlsx`**.
 
 O cabeçalho da planilha é detectado sozinho nas 10 primeiras linhas, e as colunas são reconhecidas por vários nomes (veja `COL` em `src/lib/planilha.ts`).
@@ -49,7 +49,7 @@ src/
     planilha.ts   leitura do Excel, cargas, agregação, alertas, comparativo, exportação
     filtros.ts    filtros de período/filial e agrupamento por dia
     mapas.ts      links do Google My Maps (conversão para incorporar) e armazenamento
-    armazenamento.ts  última planilha salva no IndexedDB
+    armazenamento.ts  apaga a cópia da planilha que versões antigas gravavam no navegador
     indicadores.ts / tipos.ts / formato.ts
     operacao/     distritos, unidades (KML), equipe, escala e planejador de rotas de carona
   components/     interface (cartões, tabelas, extrato, comparativo…)
