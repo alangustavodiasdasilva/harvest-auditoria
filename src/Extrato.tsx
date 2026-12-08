@@ -1,0 +1,156 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Calendar, ClipboardType, Clock, Download, Eye, EyeOff, MapPin, Scale, Search, ShieldAlert, Truck, User, X } from 'lucide-react';
+import { nomeSeguro } from './lib/planilha';
+import { exportarCargasRel, exportarExtrato, semCnpj } from './lib/relatorios';
+import type { Carga, ClasseTeste, Entidade } from './lib/tipos';
+
+const n = (v: number) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(v);
+type Filtro = 'todas' | ClasseTeste | 'nao-acompanhada';
+const ROTULOS: [Filtro, string][] = [
+  ['todas', 'Todas'], ['positiva', 'Positivas'], ['negativa', 'Negativas'], ['declarada', 'Declaradas'],
+  ['participante', 'Participantes'], ['outro', 'Sem teste'], ['nao-acompanhada', 'Não acompanhadas'],
+];
+const classeBadge = (c: Carga) => (c.classe === 'positiva' ? 'bg-green' : c.classe === 'negativa' ? 'bg-red' : c.classe === 'declarada' ? 'bg-gray' : 'bg-blue');
+
+interface Props {
+  entidade: Entidade;
+  arquivo: string;
+  onFechar: () => void;
+  /** Abre o extrato do outro lado da carga: o produtor (numa filial) ou a filial (num produtor). */
+  onAbrirOutro: (carga: Carga) => void;
+}
+
+/** Janela com o extrato de cargas de uma filial ou de um produtor. */
+export function Extrato({ entidade, arquivo, onFechar, onAbrirOutro }: Props) {
+  const [filtro, setFiltro] = useState<Filtro>('todas');
+  const [busca, setBusca] = useState('');
+  const ehFilial = entidade.tipo === 'filial';
+  const nome = ehFilial ? semCnpj(entidade.nome) : entidade.nome;
+
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onFechar(); };
+    document.addEventListener('keydown', tecla);
+    const rolagem = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.removeEventListener('keydown', tecla); document.body.style.overflow = rolagem; };
+  }, [onFechar]);
+
+  const ordenadas = useMemo(() => [...entidade.detalhesCargas].sort((a, b) => b.timestamp - a.timestamp), [entidade]);
+  const quantos = (f: Filtro) => (f === 'todas' ? ordenadas.length : ordenadas.filter(c => (f === 'nao-acompanhada' ? c.naoAcompanhada : c.classe === f)).length);
+  const termo = busca.trim().toLowerCase();
+  const visiveis = ordenadas.filter(c =>
+    (filtro === 'todas' || (filtro === 'nao-acompanhada' ? c.naoAcompanhada : c.classe === filtro)) &&
+    (!termo || [c.produtor, c.unidade, c.placa, c.documento, c.data, c.auditor, c.resultadoTeste].some(v => v.toLowerCase().includes(termo))));
+  const pesoVisivel = visiveis.reduce((s, c) => s + c.peso, 0);
+  const filtrando = filtro !== 'todas' || termo !== '';
+  const base = `extrato_${nomeSeguro(nome) || 'sem_nome'}`;
+
+  return (
+    <div className="modal-overlay" onClick={onFechar}>
+      <div className="modal-content glass-panel" role="dialog" aria-modal="true" aria-label={`Extrato de ${nome}`} onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="modal-title">
+            <h2 className="h2-modal-title">
+              {nome}
+              {entidade.cnpj && <span className="cnpj-modal-badge">{ehFilial ? 'CNPJ' : 'CPF/CNPJ'}: {entidade.cnpj}</span>}
+            </h2>
+            <span>Extrato detalhado de cargas ({ehFilial ? 'Visão Filial PDR' : 'Visão Produtor'})</span>
+          </div>
+          <div className="modal-acoes">
+            <button className="btn-outline botao-baixar" title={filtrando ? 'Baixa só as cargas que estão aparecendo' : 'Baixa o resumo e todas as cargas'}
+              onClick={() => (filtrando ? exportarCargasRel(visiveis, arquivo, `${base}_filtrado.xlsx`) : exportarExtrato(entidade, arquivo, `${base}.xlsx`))}>
+              <Download size={16} /> <span>{filtrando ? 'Baixar filtradas' : 'Baixar extrato'}</span>
+            </button>
+            <button className="close-btn" title="Fechar extrato (Esc)" aria-label="Fechar extrato" onClick={onFechar} autoFocus>
+              <X size={24} />
+            </button>
+          </div>
+        </div>
+
+        <div className="modal-body">
+          <div className="modal-stats glass-panel">
+            <div className="m-stat"><Scale size={18} /> <strong>Volume:</strong> {n(entidade.pesoTotalEntregue)} kg</div>
+            <div className="m-stat"><ShieldAlert size={18} /> <strong>Auditado:</strong> {n(entidade.pesoAuditadoTotal)} kg</div>
+            <div className="m-stat"><Truck size={18} /> <strong>Lotações:</strong> {entidade.totalCargas}</div>
+            <div className="m-stat m-stat-pico"><Clock size={18} /> <strong>Pico Local:</strong> {entidade.horarioPico}</div>
+          </div>
+
+          <div className="extrato-filtros">
+            <div className="agente-filtros">
+              {ROTULOS.map(([f, rot]) => {
+                const q = quantos(f);
+                return (f === 'todas' || q > 0) && (
+                  <button key={f} className={`chip ${f === 'negativa' || f === 'nao-acompanhada' ? 'sev-critica' : ''} ${filtro === f ? 'ativo' : ''}`} onClick={() => setFiltro(f)}>
+                    {rot} <b>{q}</b>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="search-bar extrato-busca">
+              <Search size={16} className="search-icon" />
+              <input type="text" placeholder={`Buscar ${ehFilial ? 'produtor' : 'filial'}, placa, romaneio ou data...`} value={busca} onChange={e => setBusca(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="table-wrapper">
+            <table className="loads-table">
+              <thead>
+                <tr>
+                  <th>Data / Hora</th>
+                  <th>{ehFilial ? 'Responsável (Produtor)' : 'Onde Entregou (Filial)'}</th>
+                  <th>Resultado Teste</th>
+                  <th>Acompanhamento</th>
+                  <th>Auditor (Cod)</th>
+                  <th>Cód Romaneio/Placa</th>
+                  <th className="align-right">Peso (KG)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visiveis.map((carga, i) => (
+                  <tr key={i}>
+                    <td>
+                      <div className="datetime-cell">
+                        <span className="d-date"><Calendar size={12} /> {carga.data}</span>
+                        <span className="d-time"><Clock size={12} /> {carga.horario}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <button className="link-celula" onClick={() => onAbrirOutro(carga)}
+                        title={ehFilial ? `Abrir o extrato do produtor ${carga.produtor}` : `Abrir o extrato da filial ${semCnpj(carga.unidade)}`}>
+                        {ehFilial ? <User size={14} /> : <MapPin size={14} />}
+                        <span>{ehFilial ? carga.produtor : semCnpj(carga.unidade)}</span>
+                      </button>
+                    </td>
+                    <td><span className={`status-badge ${classeBadge(carga)}`}>{carga.resultadoTeste}</span></td>
+                    <td>
+                      {carga.naoAcompanhada
+                        ? <span className="acomp-red" title="Carga marcada como NÃO ACOMPANHADA"><EyeOff size={14} /> Não Acomp.</span>
+                        : <span className="acomp-green" title="Carga acompanhada"><Eye size={14} /> Acompanhada</span>}
+                    </td>
+                    <td><span className="auditor-cell"><ClipboardType size={14} /> {carga.auditor}</span></td>
+                    <td>
+                      <div className="plate-cell plate-cell-col">
+                        <div className="doc-num doc-bold">{carga.documento}</div>
+                        <div className="plate-num plate-small">{carga.placa}</div>
+                      </div>
+                    </td>
+                    <td className="align-right peso-cell">{n(carga.peso)}<small>kg</small></td>
+                  </tr>
+                ))}
+                {visiveis.length === 0 && <tr><td colSpan={7} className="tabela-vazia">Nenhuma carga com esse filtro.</td></tr>}
+              </tbody>
+              {visiveis.length > 0 && (
+                <tfoot>
+                  <tr>
+                    <td colSpan={6}>{filtrando ? `${n(visiveis.length)} de ${n(ordenadas.length)} cargas` : `${n(visiveis.length)} ${visiveis.length === 1 ? 'carga' : 'cargas'}`}</td>
+                    <td className="align-right peso-cell">{n(pesoVisivel)}<small>kg</small></td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

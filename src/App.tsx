@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
 
-import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, ClipboardType, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download, Waves, Leaf } from 'lucide-react';
+import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download, Waves, Leaf } from 'lucide-react';
 import './App.css';
 import { Composicao } from './Graficos';
 import { Resumo } from './Resumo';
 import { Agente } from './Agente';
+import { Extrato } from './Extrato';
 import { verificarCargas } from './lib/agente';
 import type { Alerta, Carga, Entidade, ResultadoComparativo } from './lib/tipos';
 import { analisarLinhas, compararAcumulado, lerLinhas, nomeSeguro, validarPlanilhaCargas } from './lib/planilha';
-import { exportarAlertas, exportarCargasRel, exportarComparativo, exportarExtrato, exportarResumo, semCnpj } from './lib/relatorios';
+import { exportarAlertas, exportarCargasRel, exportarComparativo, exportarResumo, semCnpj } from './lib/relatorios';
 
 type Tema = 'verde' | 'mar';
 const temaSalvo = (): Tema => { try { return localStorage.getItem('harvest.tema') === 'mar' ? 'mar' : 'verde'; } catch { return 'verde'; } };
@@ -45,6 +46,13 @@ const botaoTema = (
   </button>
 );
 const [selectedEntity, setSelectedEntity] = useState<EntityData | null>(null);
+const fecharExtrato = useCallback(() => setSelectedEntity(null), []);
+// Auditoria: busca, filial e ordem dos alertas
+const [buscaAlerta, setBuscaAlerta] = useState('');
+const [filialAlerta, setFilialAlerta] = useState('');
+const [ordemAlerta, setOrdemAlerta] = useState<'recentes' | 'negativas' | 'peso' | 'nome'>('recentes');
+// lista de cartões: mostra em blocos, para não travar com centenas de produtores
+const [paginas, setPaginas] = useState({ chave: '', n: 1 });
 
 // Estados para o Comparativo
 const [allCargas, setAllCargas] = useState<CargaDetalhe[]>([]);
@@ -77,6 +85,7 @@ const reiniciar = () => {
   setDataProdutores([]); setDataFiliais([]); setAlertasCriticos([]); setAllCargas([]);
   setComparativoResult([]); setSelectedFilialForComp(''); setSelectedEntity(null);
   setSearchTerm(''); setSortBy('padrao'); setError('');
+  setBuscaAlerta(''); setFilialAlerta(''); setOrdemAlerta('recentes');
 };
 
 const tituloAlerta = (a: AlertaCritico) =>
@@ -196,6 +205,24 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
   }), { cargas: 0, peso: 0, declaradas: 0, positivas: 0, negativas: 0, participantes: 0, outros: 0, pesoAuditado: 0 });
 
   const temDados = dataProdutores.length > 0 || dataFiliais.length > 0;
+
+  const POR_PAGINA = 60;
+  const chaveLista = `${activeTab}|${searchTerm}|${sortBy}`;
+  const limite = (paginas.chave === chaveLista ? paginas.n : 1) * POR_PAGINA;
+  const cartoesVisiveis = filteredData.slice(0, limite);
+
+  const pesoNeg = (a: AlertaCritico) => a.cargasEnvolvidas.reduce((s, c) => s + (c.classe === 'negativa' ? c.peso : 0), 0);
+  const qtdNeg = (a: AlertaCritico) => a.cargasEnvolvidas.filter(c => c.classe === 'negativa').length;
+  const filiaisComAlerta = [...new Set(alertasCriticos.flatMap(a => a.cargasEnvolvidas.map(c => c.unidade)))].sort();
+  const termoAlerta = buscaAlerta.trim().toLowerCase();
+  const alertasVisiveis = alertasCriticos
+    .filter(a => !filialAlerta || a.cargasEnvolvidas.some(c => c.unidade === filialAlerta))
+    .filter(a => !termoAlerta || a.produtor.toLowerCase().includes(termoAlerta) ||
+      a.cargasEnvolvidas.some(c => [c.placa, c.documento, c.cnpj, c.unidade].some(v => v.toLowerCase().includes(termoAlerta))))
+    .sort((a, b) => ordemAlerta === 'negativas' ? qtdNeg(b) - qtdNeg(a)
+      : ordemAlerta === 'peso' ? pesoNeg(b) - pesoNeg(a)
+      : ordemAlerta === 'nome' ? a.produtor.localeCompare(b.produtor, 'pt-BR')
+      : b.timestamp - a.timestamp);
   /** Abre o extrato do produtor ou da filial de uma carga, sem sair da tela atual. */
   const abrirProdutor = (carga: CargaDetalhe) => {
     const p = dataProdutores.find(x => x.detalhesCargas.includes(carga));
@@ -354,9 +381,37 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                 <h2>Painel de Auditoria Investigativa</h2>
                 <p>Aqui o algoritmo cruza quebras de rotina, rastreio de placas e furos de documentos em um espaço contínuo para apontar desvios operacionais ou divergências de testagem.</p>
                 {alertasCriticos.length > 0 && (
-                  <button className="btn-outline botao-baixar" onClick={() => exportarAlertas(alertasCriticos, arquivo, `divergencias_${nomeSeguro(arquivo.replace(/\.xlsx?$/i, ''))}.xlsx`)}>
-                    <Download size={16} /> Baixar divergências (.xlsx)
-                  </button>
+                  <>
+                    <div className="resumo-alertas">
+                      <span className="etiqueta sev-critica">{alertasCriticos.length} {alertasCriticos.length === 1 ? 'produtor' : 'produtores'} com testagem contraditória</span>
+                      <span className="etiqueta">{alertasCriticos.reduce((s, a) => s + qtdNeg(a), 0)} cargas negativas</span>
+                      <span className="etiqueta">{formatNumber(alertasCriticos.reduce((s, a) => s + pesoNeg(a), 0))} kg em negativas</span>
+                    </div>
+                    <div className="toolbar">
+                      <div className="search-bar">
+                        <Search size={18} className="search-icon" />
+                        <input type="text" placeholder="Buscar produtor, CPF/CNPJ, placa ou romaneio..." value={buscaAlerta} onChange={e => setBuscaAlerta(e.target.value)} />
+                      </div>
+                      <div className="filter-group">
+                        {filiaisComAlerta.length > 1 && (
+                          <select title="Filtrar por filial" className="filter-select" value={filialAlerta} onChange={e => setFilialAlerta(e.target.value)}>
+                            <option value="">Todas as filiais</option>
+                            {filiaisComAlerta.map(f => <option key={f} value={f}>{semCnpj(f)}</option>)}
+                          </select>
+                        )}
+                        <select title="Ordenar alertas" className="filter-select" value={ordemAlerta} onChange={e => setOrdemAlerta(e.target.value as typeof ordemAlerta)}>
+                          <option value="recentes">Mais recentes primeiro</option>
+                          <option value="negativas">Mais cargas negativas</option>
+                          <option value="peso">Maior peso em negativas</option>
+                          <option value="nome">Nome do produtor (A–Z)</option>
+                        </select>
+                        <button className="btn-outline botao-baixar" title="Baixa os alertas que estão aparecendo"
+                          onClick={() => exportarAlertas(alertasVisiveis, arquivo, `divergencias_${nomeSeguro(arquivo.replace(/\.xlsx?$/i, '')) || 'cargas'}.xlsx`)}>
+                          <Download size={16} /> Baixar divergências
+                        </button>
+                      </div>
+                    </div>
+                  </>
                 )}
               </div>
             )}
@@ -410,7 +465,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
 
           {(activeTab === 'produtor' || activeTab === 'filial') && (
             <div className="cards-grid">
-              {filteredData.map((entity, idx) => {
+              {cartoesVisiveis.map((entity, idx) => {
                 const hasAlert = entity.testadasNegativas > 0 && (entity.testadasPositivas > 0 || entity.declaradas > 0);
                 const totalMapeadas = entity.testadasPositivas + entity.testadasNegativas + entity.declaradas;
 
@@ -418,7 +473,9 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                   <div
                     key={idx}
                     className={`card glass-panel clickable-card ${hasAlert && totalMapeadas > 0 && activeTab === 'produtor' ? 'card-alert-red' : ''}`}
-                    onClick={() => setSelectedEntity({ ...entity })}
+                    role="button" tabIndex={0} aria-label={`Abrir o extrato de ${entity.nome}`}
+                    onClick={() => setSelectedEntity(entity)}
+                    onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); setSelectedEntity(entity); } }}
                   >
                     <div className="card-header">
                       <div className="produtor-info">
@@ -538,6 +595,12 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                 );
               })}
 
+              {filteredData.length > limite && (
+                <button className="ver-tudo mostrar-mais" onClick={() => setPaginas({ chave: chaveLista, n: limite / POR_PAGINA + 1 })}>
+                  Mostrar mais {Math.min(POR_PAGINA, filteredData.length - limite)} (faltam {filteredData.length - limite} de {filteredData.length})
+                </button>
+              )}
+
               {filteredData.length === 0 && (
                 <div className="empty-search">Nenhum dado encontrado para a sua busca nesta visão.</div>
               )}
@@ -556,7 +619,10 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                 </div>
               ) : (
                 <div className="alertas-list">
-                  {alertasCriticos.map((alerta, j) => (
+                  {alertasVisiveis.length === 0 && (
+                    <div className="empty-search">Nenhum alerta com esse filtro. <button className="btn-text" onClick={() => { setBuscaAlerta(''); setFilialAlerta(''); }}>Limpar filtros</button></div>
+                  )}
+                  {alertasVisiveis.map((alerta, j) => (
                     <div key={j} className={`alerta-box glass-panel ${alerta.nivel === 'CRITICO' ? 'alerta-red' : 'alerta-orange'}`}>
                       <div className="al-header">
                         {alerta.nivel === 'CRITICO' ? <ShieldAlert size={28} className="al-icon-red" /> : <AlertTriangle size={28} className="al-icon-orange" />}
@@ -656,7 +722,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <div className="cs-icon blue"><Hash size={20} /></div>
                       <div className="cs-info">
                         <span className="cs-label">Analisados</span>
-                        <span className="cs-val">{comparativoResult.length}</span>
+                        <span className="cs-val">{comparativoResult.filter(r => r.status !== 'AUDITADA FORA DO ACUMULADO').length}</span>
                       </div>
                     </div>
                     <div className={`c-stat-card green clickable ${filterStatusComp === 'OK' ? 'active-filter' : ''}`} onClick={() => setFilterStatusComp('OK')}>
@@ -735,7 +801,8 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                               if (currentFilter === 'FORA') return r.status === 'AUDITADA FORA DO ACUMULADO';
                               if (currentFilter === 'RATEIO') return r.status === 'POSSÍVEL RATEIO';
                               if (currentFilter === 'INCONSISTENTE') return r.status.includes('NÃO ENCONTRADO');
-                              return true;
+                              // "Analisados" são as linhas do acumulado; o que só existe na auditoria tem cartão próprio
+                              return r.status !== 'AUDITADA FORA DO ACUMULADO';
                             })
                             .filter(r => {
                               const t = searchTermResultsComp.toLowerCase();
@@ -839,121 +906,10 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
         </div>
       )}
 
-      {/* Modal de Detalhes da Entidade */}
       {selectedEntity && (
-        <div className="modal-overlay" onClick={() => setSelectedEntity(null)}>
-          <div className="modal-content glass-panel" onClick={e => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="modal-title">
-                <h2 className="h2-modal-title">
-                  {selectedEntity.nome.split(' (')[0]}
-                  {selectedEntity.tipo === 'filial' && selectedEntity.cnpj && <span className="cnpj-modal-badge">CNPJ: {selectedEntity.cnpj}</span>}
-                </h2>
-                <span>Extrato detalhado de cargas ({selectedEntity.tipo === 'filial' ? 'Visão Filial PDR' : 'Visão Produtor'})</span>
-              </div>
-              <div className="modal-acoes">
-                <button className="btn-outline botao-baixar" onClick={() => exportarExtrato(selectedEntity, arquivo, `extrato_${nomeSeguro(semCnpj(selectedEntity.nome)) || 'sem_nome'}.xlsx`)}>
-                  <Download size={16} /> <span>Baixar extrato</span>
-                </button>
-                <button className="close-btn" title="Fechar extrato" onClick={() => setSelectedEntity(null)}>
-                  <X size={24} />
-                </button>
-              </div>
-            </div>
-
-            <div className="modal-body">
-              <div className="modal-stats glass-panel">
-                <div className="m-stat"><Scale size={18} /> <strong>Volume:</strong> {formatNumber(selectedEntity.pesoTotalEntregue)} kg</div>
-                <div className="m-stat"><ShieldAlert size={18} /> <strong>Auditado:</strong> {formatNumber(selectedEntity.pesoAuditadoTotal)} kg</div>
-                <div className="m-stat"><Truck size={18} /> <strong>Lotações:</strong> {selectedEntity.totalCargas}</div>
-                <div className="m-stat m-stat-pico"><Clock size={18} /> <strong>Pico Local:</strong> {selectedEntity.horarioPico}</div>
-              </div>
-
-              <div className="table-wrapper">
-                <table className="loads-table">
-                  <thead>
-                    <tr>
-                      <th>Data / Hora</th>
-                      <th>{selectedEntity.tipo === 'filial' ? 'Responsável (Produtor)' : 'Onde Entregou (Filial)'}</th>
-                      <th>Resultado Teste</th>
-                      <th>Acompanhamento</th>
-                      <th>Auditor (Cod)</th>
-                      <th>Cód Romaneio/Placa</th>
-                      <th className="align-right">Peso (KG)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...selectedEntity.detalhesCargas].sort((a, b) => b.timestamp - a.timestamp).map((carga, i) => (
-                      <tr key={i}>
-                        <td>
-                          <div className="datetime-cell">
-                            <span className="d-date"><Calendar size={12} /> {carga.data}</span>
-                            <span className="d-time"><Clock size={12} /> {carga.horario}</span>
-                          </div>
-                        </td>
-                        <td>
-                          {selectedEntity.tipo !== 'filial' ? (
-                            <div className="unit-cell" title={carga.unidade}>
-                              {renderFilialNameWithCnpj(carga.unidade)}
-                            </div>
-                          ) : (
-                            <div
-                              className="unit-cell text-purple clickable-link"
-                              title={`Ver extrato completo do produtor: ${carga.produtor}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const prodReferencia = dataProdutores.find(p => p.detalhesCargas.includes(carga));
-                                if (prodReferencia) {
-                                  setActiveTab('produtor');
-                                  setSelectedEntity(prodReferencia);
-                                }
-                              }}
-                            >
-                              <User size={14} /> {carga.produtor.substring(0, 35)}{carga.produtor.length > 35 ? '...' : ''}
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`status-badge ${carga.resultadoTeste.toLowerCase().includes('positiva') ? 'bg-green' :
-                            carga.resultadoTeste.toLowerCase().includes('negativa') ? 'bg-red' :
-                              carga.resultadoTeste.toLowerCase().includes('declarada') ? 'bg-gray' : 'bg-blue'
-                            }`}>
-                            {carga.resultadoTeste}
-                          </span>
-                        </td>
-                        <td>
-                          {carga.naoAcompanhada ? (
-                            <span className="acomp-red" title="Carga marcada como NÃO ACOMPANHADA">
-                              <EyeOff size={14} /> Não Acomp.
-                            </span>
-                          ) : (
-                            <span className="acomp-green" title="Carga Acompanhada pelo Conferente / Normal">
-                              <Eye size={14} /> Acompanhada
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <span className="auditor-cell"><ClipboardType size={14} /> {carga.auditor}</span>
-                        </td>
-                        <td>
-                          <div className="plate-cell plate-cell-col">
-                            <div className="doc-num doc-bold">{carga.documento}</div>
-                            <div className="plate-num plate-small">{carga.placa}</div>
-                          </div>
-                        </td>
-                        <td className="align-right peso-cell">
-                          {formatNumber(carga.peso)}<small>kg</small>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
+        <Extrato key={`${selectedEntity.tipo}|${selectedEntity.nome}|${selectedEntity.cnpj}`} entidade={selectedEntity} arquivo={arquivo} onFechar={fecharExtrato}
+          onAbrirOutro={selectedEntity.tipo === 'filial' ? abrirProdutor : abrirFilial} />
       )}
-
 
     </div>
   );

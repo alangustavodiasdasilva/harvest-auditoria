@@ -701,3 +701,15 @@ option { background: var(--solido); color: var(--texto); }
 
 .comp-obs { font-size: 0.74rem; line-height: 1.4; color: var(--suave); white-space: normal; max-width: 26ch; }
 .comp-table td { white-space: normal; }
+
+/* ---------- extrato: filtros e total; auditoria: resumo ---------- */
+.extrato-filtros { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+.extrato-busca { flex: 1 1 16rem; max-width: 24rem; }
+.loads-table tfoot td { position: sticky; bottom: 0; background: var(--solido); border-top: 1px solid var(--borda); border-bottom: 0; font-weight: 500; color: var(--suave); }
+.loads-table tfoot .peso-cell { color: var(--lima); }
+.tabela-vazia { text-align: center; padding: 2rem 1rem !important; color: var(--fraco); }
+.resumo-alertas { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.mostrar-mais { grid-column: 1 / -1; padding: 0 1.4rem; justify-self: center; margin-top: 0.4rem; }
+.clickable-card:focus-visible { outline: 2px solid var(--lima); outline-offset: 3px; }
+.chip.sev-critica:not(.ativo) b { color: var(--perigo); }
+@media (max-width: 640px) { .extrato-busca { max-width: none; } }
