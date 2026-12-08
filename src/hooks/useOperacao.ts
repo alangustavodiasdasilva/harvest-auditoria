@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { type EstadoOperacao, gravarEstado, lerEstado, listarDistritos } from '../lib/operacao/estado';
-import { canonDistrito } from '../lib/operacao/pendentes';
+import { canonDistrito, normalizarDistritos } from '../lib/operacao/pendentes';
 
 /** Estado da operação (unidades, equipe, escalas) salvo no navegador. */
 export function useOperacao() {
-  const [estado, setEstado] = useState<EstadoOperacao>(lerEstado);
+  const [estado, setEstado] = useState<EstadoOperacao>(() => normalizarDistritos(lerEstado()));
   useEffect(() => { gravarEstado(estado); }, [estado]);
 
   const atualizar = useCallback((fn: (e: EstadoOperacao) => EstadoOperacao) => setEstado(e => fn(e)), []);

@@ -128,3 +128,53 @@ export function moverAuditor(e: EstadoOperacao, id: string, destino: string): Es
   }
   return { ...e, auditores: e.auditores.map(x => (x.id === id ? { ...x, distrito: destino } : x)), escalas };
 }
+
+/**
+ * Nome do distrito a partir do nome da camada do My Maps: tira a anotação entre parênteses no fim,
+ * como "Nova Prata (20 unidades )" ou "Vacaria (17 unidades - 6268h)" → "Nova Prata", "Vacaria".
+ */
+export function limparNomeCamada(nome: string): string {
+  const limpo = nome.replace(/\s+/g, ' ').trim().replace(/\s*\([^()]*\bunidades?\b[^()]*\)\s*$/i, '').trim();
+  return limpo || nome.replace(/\s+/g, ' ').trim();
+}
+
+/** Junta o distrito `de` dentro de `para` (unidades, equipe, escala e configurações), sem perder o que `para` já tem. */
+export function fundirDistrito(e: EstadoOperacao, de: string, para: string): EstadoOperacao {
+  if (de === para) return e;
+  const juntar = <T,>(r: Record<string, T>, unir: (alvo: T, origem: T) => T): Record<string, T> => {
+    if (!(de in r)) return r;
+    const { [de]: origem, ...resto } = r;
+    return { ...resto, [para]: para in resto ? unir(resto[para], origem) : origem };
+  };
+  return {
+    ...e,
+    unidades: e.unidades.map(u => (u.distrito === de ? { ...u, distrito: para } : u)),
+    auditores: e.auditores.map(a => (a.distrito === de ? { ...a, distrito: para } : a)),
+    escalas: Object.fromEntries(Object.entries(juntar(e.escalas, (alvo, origem) => ({
+      ...alvo, turnos: [...alvo.turnos, ...origem.turnos], folgas: [...alvo.folgas, ...origem.folgas],
+    }))).map(([d, esc]) => [d, { ...esc, distrito: d }])),
+    demandas: juntar(e.demandas, (alvo, origem) => [...alvo, ...origem]),
+    cargas: juntar(e.cargas, alvo => alvo),
+    distritosExtras: [...new Set(e.distritosExtras.map(d => (d === de ? para : d)))],
+    distritoAtual: e.distritoAtual === de ? para : e.distritoAtual,
+  };
+}
+
+/**
+ * Arruma distritos criados com o nome cru da camada ("Nova Prata (20 unidades )"): passam a usar o nome
+ * limpo e são juntados ao distrito de mesmo nome, se ele já existir.
+ */
+export function normalizarDistritos(e: EstadoOperacao): EstadoOperacao {
+  const nomes = new Set<string>(e.distritosExtras);
+  for (const u of e.unidades) nomes.add(u.distrito);
+  for (const a of e.auditores) nomes.add(a.distrito);
+  for (const d of Object.keys(e.escalas)) nomes.add(d);
+  let atual = e;
+  const limpos = [...nomes].filter(d => d && limparNomeCamada(d) === d);
+  for (const d of nomes) {
+    if (!d) continue;
+    const alvo = canonDistrito(limparNomeCamada(d), limpos);
+    if (alvo !== d) { atual = fundirDistrito(atual, d, alvo); if (!limpos.includes(alvo)) limpos.push(alvo); }
+  }
+  return atual;
+}
