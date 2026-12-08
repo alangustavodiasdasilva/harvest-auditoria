@@ -19,6 +19,7 @@ const [alertasCriticos, setAlertasCriticos] = useState<AlertaCritico[]>([]);
 
 const [loading, setLoading] = useState(false);
 const [error, setError] = useState('');
+const [arrastando, setArrastando] = useState(false);
 const [searchTerm, setSearchTerm] = useState('');
 const [sortBy, setSortBy] = useState('padrao');
 
@@ -248,7 +249,9 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
 
       {(!dataProdutores.length && !dataFiliais.length) && (
         <div className="upload-section">
-          <label className="upload-box glass-panel" onDragOver={e => e.preventDefault()} onDrop={handleDrop}>
+          <label className={`upload-box glass-panel ${arrastando ? 'arrastando' : ''}`}
+            onDragOver={e => { e.preventDefault(); setArrastando(true); }} onDragLeave={() => setArrastando(false)}
+            onDrop={e => { setArrastando(false); handleDrop(e); }}>
             <UploadCloud size={48} className="upload-icon" />
             <div className="upload-text">
               <span className="upload-title">{loading ? 'Gerando inteligência sobre as cargas...' : 'Importar Planilha de Cargas'}</span>
