@@ -1,9 +1,9 @@
-import { ArrowLeftRight, Building2, CalendarRange, FileSpreadsheet, LayoutDashboard, Map, MapPinned, Route, ShieldAlert, Upload, User, Users } from 'lucide-react';
+import { ArrowLeftRight, Building2, CalendarRange, FileSpreadsheet, LayoutDashboard, ListChecks, Map, MapPinned, Route, ShieldAlert, Upload, User, Users } from 'lucide-react';
 import { Fragment } from 'react';
 import { IconeMarca } from './Marca';
 import { num } from '../lib/formato';
 
-export type Aba = 'geral' | 'filial' | 'produtor' | 'auditoria' | 'comparativo' | 'op-unidades' | 'op-equipe' | 'op-escala' | 'op-rotas' | 'mapas';
+export type Aba = 'geral' | 'filial' | 'produtor' | 'auditoria' | 'comparativo' | 'op-inicio' | 'op-unidades' | 'op-equipe' | 'op-escala' | 'op-rotas' | 'mapas';
 
 interface Props {
   aba: Aba;
@@ -20,7 +20,8 @@ const ITENS = [
   { id: 'produtor', rotulo: 'Produtores', Icone: User, dados: true },
   { id: 'auditoria', rotulo: 'Divergências', Icone: ShieldAlert, dados: true },
   { id: 'comparativo', rotulo: 'Comparativo', Icone: ArrowLeftRight, dados: true },
-  { id: 'op-unidades', rotulo: 'Unidades e mapa', Icone: MapPinned, dados: false, secao: 'Operação' },
+  { id: 'op-inicio', rotulo: 'Início', Icone: ListChecks, dados: false, secao: 'Operação' },
+  { id: 'op-unidades', rotulo: 'Unidades e mapa', Icone: MapPinned, dados: false },
   { id: 'op-equipe', rotulo: 'Equipe', Icone: Users, dados: false },
   { id: 'op-escala', rotulo: 'Escala', Icone: CalendarRange, dados: false },
   { id: 'op-rotas', rotulo: 'Rotas', Icone: Route, dados: false },

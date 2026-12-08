@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Crosshair, Download, FileSpreadsheet, FileUp, Info, Search, Trash2 } from 'lucide-react';
+import { Crosshair, Download, FileSpreadsheet, FileUp, Info, Plus, Search, Trash2 } from 'lucide-react';
 import type { Operacao } from '../../hooks/useOperacao';
 import type { IndicadorUnidade } from '../../lib/operacao/cores';
 import type { Ponto, Unidade } from '../../lib/operacao/tipos';
 import { lerArquivoMapa } from '../../lib/operacao/kml';
 import { casarUnidade, idUnidade, montarUnidades, sufixoCnpj } from '../../lib/operacao/unidades';
 import { baixarModelo, lerPlanilhaUnidades, lerPrimeiraAba } from '../../lib/operacao/modelos';
-import { centro, localizarCidades } from '../../lib/operacao/estado';
+import { centro, localizarCidade, localizarCidades } from '../../lib/operacao/estado';
 import { MapaOperacao } from './MapaOperacao';
 import { SeletorDistrito } from './SeletorDistrito';
 import { num } from '../../lib/formato';
@@ -26,6 +26,7 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
   const [aviso, setAviso] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [progresso, setProgresso] = useState('');
+  const [nova, setNova] = useState({ nome: '', cidade: '' });
 
   const doDistrito = useMemo(() => estado.unidades.filter(u => u.distrito === distrito), [estado.unidades, distrito]);
   const lista = useMemo(() => {
@@ -82,6 +83,21 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
     setAviso(a => `${a} Unidades sem coordenadas foram colocadas no centro da cidade; ajuste com a mira se precisar.`);
   };
 
+  /** Adiciona uma unidade à mão; com cidade, coloca no centro dela (ajustável com a mira). */
+  const adicionar = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const nome = nova.nome.trim(), cidade = nova.cidade.trim();
+    if (!nome || !distrito) return;
+    if (casarUnidade(nome, doDistrito)) { setAviso(`Já existe uma unidade parecida com “${nome}” neste distrito.`); return; }
+    const id = idUnidade(nome, new Set(estado.unidades.map(u => u.id)));
+    atualizar(e => ({ ...e, unidades: [...e.unidades, { id, nome, distrito, cidade: cidade || undefined, cnpjSufixo: sufixoCnpj(nome), apelidos: [nome] }] }));
+    setNova({ nome: '', cidade: '' });
+    if (!cidade) { setAviso(`“${nome}” adicionada sem localização: clique na mira ao lado dela e depois no mapa.`); setMarcando(id); return; }
+    const ponto = await localizarCidade(cidade, centro(doDistrito.flatMap(u => (u.local ? [u.local] : []))));
+    if (ponto) { atualizar(e => ({ ...e, unidades: e.unidades.map(u => (u.id === id ? { ...u, local: ponto } : u)) })); setAviso(`“${nome}” colocada no centro de ${cidade}. Use a mira para acertar a posição exata.`); }
+    else { setAviso(`Não encontrei “${cidade}” no mapa. Clique no mapa para marcar onde fica “${nome}”.`); setMarcando(id); }
+  };
+
   const marcar = (p: Ponto) => {
     if (!marcando) return;
     atualizar(e => ({ ...e, unidades: e.unidades.map(u => (u.id === marcando ? { ...u, local: p } : u)) }));
@@ -130,7 +146,7 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
           <p className="fraco">O Google não deixa outro site ler o My Maps sozinho; por isso a exportação é feita uma vez (e de novo só quando o mapa mudar).</p>
         </section>
       )}
-      {estado.unidades.length > 0 && (
+      {!distrito && estado.unidades.length === 0 ? null : (
         <>
           {marcando && (
             <div className="faixa-aviso destaque" role="status">
@@ -157,6 +173,14 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
                 </label>
                 <span className="fraco num">{num(lista.length)} unidades</span>
               </div>
+              {distrito && !busca && (
+                <form className="linha-adicionar compacta" onSubmit={adicionar}>
+                  <input value={nova.nome} onChange={e => setNova({ ...nova, nome: e.target.value })} placeholder="Nova unidade (ex.: Bocchi 13-07)" aria-label="Nome da unidade" />
+                  <input value={nova.cidade} onChange={e => setNova({ ...nova, cidade: e.target.value })} placeholder="Cidade" aria-label="Cidade da unidade" />
+                  <button className="botao primario" type="submit" disabled={!nova.nome.trim()} title="Adicionar unidade"><Plus size={16} /></button>
+                </form>
+              )}
+              {lista.length === 0 && <p className="vazio pad">{busca ? 'Nenhuma unidade encontrada.' : `Nenhuma unidade em ${distrito || 'nenhum distrito'} ainda. Adicione acima ou importe.`}</p>}
               <ul className="lista-unidades">
                 {lista.map(u => {
                   const ind = indicadores[u.id];

@@ -8,6 +8,8 @@ import { CORES_ROTA } from '../../lib/operacao/cores';
 import { planejarDia } from '../../lib/operacao/rotas';
 import { MapaOperacao } from './MapaOperacao';
 import { SeletorDistrito } from './SeletorDistrito';
+import { situacaoDistrito } from '../../lib/operacao/pendentes';
+import type { Aba } from '../Lateral';
 
 const DIAS_IDX = [0, 1, 2, 3, 4, 5, 6] as Dia[];
 const PERIODOS: { id: Periodo | 'todos'; rotulo: string }[] = [
@@ -28,7 +30,7 @@ function textoParada(p: Parada, nome: (id: string) => string) {
 }
 
 /** Rotas de carona do dia para o distrito: quem leva quem, com horário, desenhado no mapa. */
-export function OpRotas({ op }: { op: Operacao }) {
+export function OpRotas({ op, onIr }: { op: Operacao; onIr: (a: Aba) => void }) {
   const { estado, distrito } = op;
   const hoje = new Date().getDay() as Dia;
   const [dia, setDia] = useState<Dia>(hoje);
@@ -53,6 +55,7 @@ export function OpRotas({ op }: { op: Operacao }) {
   const caronas = (plano?.caronas ?? []).filter(c => periodo === 'todos' || c.periodo === periodo).sort((a, b) => a.hora - b.hora);
   const pendencias = (plano?.pendencias ?? []).filter(p => periodo === 'todos' || p.periodo === periodo);
   const km = itinerarios.reduce((s, i) => s + i.kmTotal, 0);
+  const sit = situacaoDistrito(estado, distrito);
 
   const exportar = async () => {
     if (!plano) return;
@@ -84,9 +87,24 @@ export function OpRotas({ op }: { op: Operacao }) {
       <SeletorDistrito op={op} />
 
       {!escala ? (
-        <section className="cartao estado-vazio"><p className="fraco">Sem escala para o distrito {distrito || ''}. Monte ou importe na tela <b>Escala</b>.</p></section>
+        <section className="cartao estado-vazio">
+          <p className="fraco">{distrito ? `O distrito ${distrito} ainda não tem escala.` : 'Crie ou escolha um distrito acima.'} As rotas são calculadas a partir da escala.</p>
+          {distrito && <button className="botao primario" onClick={() => onIr('op-escala')}>Montar a escala</button>}
+        </section>
       ) : (
         <>
+          {(sit.escaladosSemCidade.length > 0 || sit.unidadesEscalaSemLocal.length > 0 || sit.motoristas === 0) && (
+            <div className="faixa-aviso destaque" role="status">
+              <div>
+                <b>Faltam cadastros para fechar as rotas:</b>
+                <ul className="lista-faltas">
+                  {sit.motoristas === 0 && <li>Nenhum motorista ativo no distrito. <button className="link-acao" onClick={() => onIr('op-equipe')}>Abrir Equipe</button></li>}
+                  {sit.escaladosSemCidade.length > 0 && <li>{sit.escaladosSemCidade.length} pessoa(s) escalada(s) sem cidade no mapa ({sit.escaladosSemCidade.slice(0, 4).join(', ')}{sit.escaladosSemCidade.length > 4 ? '…' : ''}). <button className="link-acao" onClick={() => onIr('op-equipe')}>Abrir Equipe</button></li>}
+                  {sit.unidadesEscalaSemLocal.length > 0 && <li>{sit.unidadesEscalaSemLocal.length} unidade(s) da escala sem localização ({sit.unidadesEscalaSemLocal.slice(0, 4).join(', ')}{sit.unidadesEscalaSemLocal.length > 4 ? '…' : ''}). <button className="link-acao" onClick={() => onIr('op-unidades')}>Abrir Unidades</button></li>}
+                </ul>
+              </div>
+            </div>
+          )}
           <div className="barra-dias" role="tablist" aria-label="Dia da semana">
             {DIAS_IDX.map(d => (
               <button key={d} role="tab" aria-selected={d === dia} onClick={() => { setDia(d); setDestaque(null); }}>

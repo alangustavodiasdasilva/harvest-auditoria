@@ -192,7 +192,7 @@ export function OpEscala({ op }: { op: Operacao }) {
                           </td>
                         );
                       })}
-                      <td className="dir num"><b className={horasSemana(a.id) > 44 ? 'txt-alerta' : ''}>{horasSemana(a.id)}h</b></td>
+                      <td className="dir num"><b className={horasSemana(a.id) > (estado.cargas[distrito]?.maxHorasSemana ?? 44) ? 'txt-alerta' : ''}>{horasSemana(a.id)}h</b></td>
                     </tr>
                   ))}
                 </tbody>

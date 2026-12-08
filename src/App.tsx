@@ -15,6 +15,7 @@ import { PainelAlertas } from './components/PainelAlertas';
 import { PainelComparativo } from './components/PainelComparativo';
 import { Extrato } from './components/Extrato';
 import { Mapas } from './components/Mapas';
+import { OpInicio } from './components/operacao/OpInicio';
 import { OpUnidades } from './components/operacao/OpUnidades';
 import { OpEquipe } from './components/operacao/OpEquipe';
 import { OpEscala } from './components/operacao/OpEscala';
@@ -267,10 +268,11 @@ export default function App() {
             )}
 
             {aba === 'mapas' && <Mapas />}
+            {aba === 'op-inicio' && <OpInicio op={op} onIr={irPara} />}
             {aba === 'op-unidades' && <OpUnidades op={op} filiais={filiaisCargas} indicadores={indicadores} />}
             {aba === 'op-equipe' && <OpEquipe op={op} />}
             {aba === 'op-escala' && <OpEscala op={op} />}
-            {aba === 'op-rotas' && <OpRotas op={op} />}
+            {aba === 'op-rotas' && <OpRotas op={op} onIr={irPara} />}
           </>
         )}
 

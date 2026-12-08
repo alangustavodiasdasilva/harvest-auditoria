@@ -51,8 +51,13 @@ export function ConfigEscala({ op, escala, onGerada }: Props) {
     });
   };
 
+  const falta = unidades.length === 0 ? 'Cadastre as unidades deste distrito em “Unidades e mapa” antes de gerar a escala.'
+    : equipe.length === 0 ? 'Cadastre a equipe deste distrito em “Equipe” antes de gerar a escala.'
+    : carga.dias.length === 0 ? 'Marque pelo menos um dia com turno.' : '';
+
   const gerarDaCarga = () => {
     const { demandas: novas, avisos } = demandasDaCarga(carga, unidades, estado.modulos);
+    if (!novas.length) { onGerada(escala, { tipo: 'erro', texto: 'Nada foi gerado: as horas informadas não fecham nenhum módulo.', lista: avisos }); return; }
     atualizar(e => ({ ...e, demandas: { ...e.demandas, [distrito]: novas } }));
     executar(novas, avisos);
   };
@@ -171,8 +176,9 @@ export function ConfigEscala({ op, escala, onGerada }: Props) {
             <b>{totais.horasTotal === 0 ? 'Informe as horas' : totais.horasTotal > capacidade ? `Faltam ${num(totais.horasTotal - capacidade)} h de equipe` : 'Equipe suficiente'}</b>
             <span className="fraco">{totais.horasTotal > 0 && capacidade > 0 ? `${Math.round((totais.horasTotal / capacidade) * 100)}% da capacidade` : ''}</span>
           </div>
-          <button className="botao primario grande" onClick={gerarDaCarga} disabled={totais.horasTotal === 0 || equipe.length === 0}><Sparkles size={16} /> Gerar escala</button>
+          <button className="botao primario grande" onClick={gerarDaCarga} disabled={totais.horasTotal === 0 || Boolean(falta)}><Sparkles size={16} /> Gerar escala</button>
         </div>
+        {falta && <p className="aviso-erro" role="alert">{falta}</p>}
       </section>
 
       <details className="cartao ajuste-fino">
@@ -205,7 +211,7 @@ export function ConfigEscala({ op, escala, onGerada }: Props) {
             </div>
             <div className="ajuste-pe">
               <span className="fraco">{demandas.reduce((s, d) => s + d.quantidade, 0)} módulos no ajuste fino</span>
-              <button className="botao secundario" onClick={() => executar(demandas, [])} disabled={!demandas.length}><Sparkles size={15} /> Gerar com o ajuste fino</button>
+              <button className="botao secundario" onClick={() => executar(demandas, [])} disabled={!demandas.length || Boolean(falta)}><Sparkles size={15} /> Gerar com o ajuste fino</button>
             </div>
           </>
         )}

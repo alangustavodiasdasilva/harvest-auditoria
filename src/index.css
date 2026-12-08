@@ -612,6 +612,31 @@ input[type="time"]:focus, .entrada-unidade input:focus { border-color: var(--pri
 .ajuste-fino[open] summary { margin-bottom: 12px; }
 .ajuste-pe { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
 
+.passos-op { display: flex; flex-direction: column; gap: 10px; }
+.passo-op { display: flex; align-items: center; gap: 16px; padding: 18px 20px; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--r); box-shadow: var(--sombra); }
+.passo-num { flex: none; color: #b9c2bb; display: grid; place-items: center; width: 28px; }
+.passo-op.feito .passo-num { color: var(--ok); }
+.passo-op.atencao .passo-num { color: var(--achado); }
+.passo-op.atencao { border-color: #ecd9ae; }
+.passo-corpo { flex: 1; min-width: 0; }
+.passo-rot { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--fraco); }
+.passo-corpo h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; margin: 1px 0 3px; }
+.passo-corpo p { font-size: 13.5px; color: var(--suave); }
+.passo-faltas { margin: 6px 0 0 16px; list-style: disc; font-size: 13px; color: #7a4d06; }
+.lista-distritos li { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--fio); }
+.lista-distritos li:first-child { border-top: 0; }
+.ld-nome { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 4px 0; cursor: pointer; font-size: 14px; }
+.ld-num { margin-left: auto; font-size: 12.5px; }
+.lista-distritos form { display: flex; gap: 6px; align-items: center; flex: 1; }
+.lista-distritos form input { flex: 0 1 260px; height: 36px; padding: 0 12px; border: 1px solid var(--primaria); border-radius: var(--r-ctrl); outline: none; }
+.copia-acoes { margin-top: 12px; }
+.linha-adicionar.compacta { padding: 10px 12px; flex-wrap: nowrap; }
+.linha-adicionar.compacta input { flex: 1 1 0; min-width: 0; height: 36px; font-size: 13px; }
+.linha-adicionar.compacta input:nth-child(2) { flex: 0 1 110px; }
+.linha-adicionar.compacta .botao { height: 36px; padding: 0 10px; }
+.lista-faltas { margin: 4px 0 0 18px; list-style: disc; font-size: 13.5px; }
+.lista-faltas .link-acao { margin-left: 4px; color: #6b4507; text-decoration: underline; }
+
 /* ---------- responsivo ---------- */
 @media (max-width: 1100px) {
   .kpis { grid-template-columns: repeat(3, 1fr); }
@@ -648,6 +673,8 @@ input[type="time"]:focus, .entrada-unidade input:focus { border-color: var(--pri
   .grade-cartoes { grid-template-columns: 1fr; }
   .barra-dias { grid-template-columns: repeat(4, 1fr); }
   .carga-distrito, .resumo-carga { grid-template-columns: 1fr; }
+  .passo-op { flex-wrap: wrap; }
+  .ld-num { display: none; }
   .kpis-3, .kpis-4 { grid-template-columns: repeat(2, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
