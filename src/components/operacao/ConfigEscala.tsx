@@ -7,6 +7,7 @@ import { hhmm, paraMinutos } from '../../lib/operacao/config';
 import { CARGA_PADRAO, TIPOS_MODULO, demandasDaCarga, modulosDeHoras, totaisCarga, type CargaSemanal } from '../../lib/operacao/carga';
 import { gerarEscala } from '../../lib/operacao/escala';
 import { num } from '../../lib/formato';
+import type { Aba } from '../Lateral';
 
 const DIAS_IDX = [0, 1, 2, 3, 4, 5, 6] as Dia[];
 const NOME_TIPO: Record<TipoModulo, string> = { '8h': 'Módulo de 8h', '4h-manha': 'Módulo de 4h (manhã)', '4h-noite': 'Módulo de 4h (noite)' };
@@ -14,12 +15,13 @@ const CURTO: Record<TipoModulo, string> = { '8h': '8h', '4h-manha': 'M', '4h-noi
 
 interface Props {
   op: Operacao;
+  onIr: (a: Aba) => void;
   escala: Escala;
   onGerada: (escala: Escala, aviso: { tipo: 'ok' | 'erro'; texto: string; lista: string[] }) => void;
 }
 
 /** Configuração da escala: horários dos módulos, carga semanal em horas, dias e limite por pessoa. */
-export function ConfigEscala({ op, escala, onGerada }: Props) {
+export function ConfigEscala({ op, escala, onGerada, onIr }: Props) {
   const { estado, atualizar, distrito } = op;
   const carga: CargaSemanal = { ...CARGA_PADRAO, ...(estado.cargas[distrito] ?? {}) };
   const unidades = useMemo(() => estado.unidades.filter(u => u.distrito === distrito).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), [estado.unidades, distrito]);
@@ -59,9 +61,11 @@ export function ConfigEscala({ op, escala, onGerada }: Props) {
     });
   };
 
-  const falta = unidades.length === 0 ? 'Cadastre as unidades deste distrito em “Unidades e mapa” antes de gerar a escala.'
-    : equipe.length === 0 ? 'Cadastre a equipe deste distrito em “Equipe” antes de gerar a escala.'
-    : carga.dias.length === 0 ? 'Marque pelo menos um dia com turno.' : '';
+  // o que impede gerar, com o atalho para resolver
+  const falta: { titulo: string; texto: string; acao?: { rotulo: string; aba: Aba } } | null =
+    unidades.length === 0 ? { titulo: `O distrito ${distrito} ainda não tem unidades`, texto: 'A escala coloca cada pessoa em uma unidade. Cadastre as unidades (mapa KML, planilha ou à mão) e volte para gerar.', acao: { rotulo: 'Cadastrar unidades', aba: 'op-unidades' } }
+    : equipe.length === 0 ? { titulo: `O distrito ${distrito} ainda não tem equipe ativa`, texto: 'Cadastre as pessoas (planilha modelo ou à mão) e volte para gerar.', acao: { rotulo: 'Cadastrar equipe', aba: 'op-equipe' } }
+    : carga.dias.length === 0 ? { titulo: 'Nenhum dia com turno', texto: 'Marque pelo menos um dia em “Dias com turno”, acima.' } : null;
 
   const gerarDaCarga = () => {
     const { demandas: novas, avisos } = demandasDaCarga(carga, unidades, estado.modulos);
@@ -189,7 +193,12 @@ export function ConfigEscala({ op, escala, onGerada }: Props) {
           </div>
           <button className="botao primario grande" onClick={gerarDaCarga} disabled={totais.horasTotal === 0 || Boolean(falta)}><Sparkles size={16} /> Gerar escala</button>
         </div>
-        {falta && <p className="aviso-erro" role="alert">{falta}</p>}
+        {falta && (
+          <div className="bloqueio-gerar" role="alert">
+            <div><strong>{falta.titulo}</strong><span>{falta.texto}</span></div>
+            {falta.acao && <button className="botao primario" onClick={() => onIr(falta.acao!.aba)}>{falta.acao.rotulo}</button>}
+          </div>
+        )}
       </section>
 
       <details className="cartao ajuste-fino">

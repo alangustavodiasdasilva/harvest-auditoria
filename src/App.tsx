@@ -272,7 +272,7 @@ export default function App() {
             {aba === 'op-inicio' && <OpInicio op={op} onIr={irPara} />}
             {aba === 'op-unidades' && <OpUnidades op={op} filiais={filiaisCargas} indicadores={indicadores} />}
             {aba === 'op-equipe' && <OpEquipe op={op} />}
-            {aba === 'op-escala' && <OpEscala op={op} />}
+            {aba === 'op-escala' && <OpEscala op={op} onIr={irPara} />}
             {aba === 'op-rotas' && <OpRotas op={op} onIr={irPara} />}
           </>
         )}

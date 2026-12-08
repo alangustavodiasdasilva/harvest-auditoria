@@ -4,7 +4,7 @@ import type { Operacao } from '../../hooks/useOperacao';
 import type { IndicadorUnidade } from '../../lib/operacao/cores';
 import type { Ponto, Unidade } from '../../lib/operacao/tipos';
 import { ErroLinkDeRede, lerArquivoMapa } from '../../lib/operacao/kml';
-import { casarUnidade, idUnidade, montarUnidades, sufixoCnpj } from '../../lib/operacao/unidades';
+import { acharUnidadeExata, idUnidade, montarUnidades, sufixoCnpj } from '../../lib/operacao/unidades';
 import { baixarModelo, lerPlanilhaUnidades, lerPrimeiraAba } from '../../lib/operacao/modelos';
 import { centro, localizarCidade, localizarCidades } from '../../lib/operacao/estado';
 import { canonDistrito, contarTurnos, removerUnidade } from '../../lib/operacao/pendentes';
@@ -83,8 +83,8 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
     const lista: Unidade[] = [...estado.unidades];
     let novas = 0;
     for (const l of lidas) {
-      const rotulo = l.cnpj ? `${l.nome} ${l.cnpj}` : l.nome;
-      const existente = casarUnidade(rotulo, lista);
+      // comparação exata: "Unidade 1" e "Unidade 2" são unidades diferentes
+      const existente = acharUnidadeExata(l.nome, l.cnpj, lista);
       const local = l.lat !== undefined && l.lng !== undefined ? { lat: l.lat, lng: l.lng } : undefined;
       if (existente) {
         // distrito em branco na planilha não tira a unidade do distrito em que ela já está
@@ -113,7 +113,7 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
     ev.preventDefault();
     const nome = nova.nome.trim(), cidade = nova.cidade.trim();
     if (!nome || !distrito) return;
-    if (casarUnidade(nome, doDistrito)) { setAviso(`Já existe uma unidade parecida com “${nome}” neste distrito.`); return; }
+    if (acharUnidadeExata(nome, undefined, doDistrito)) { setAviso(`Já existe a unidade “${nome}” neste distrito.`); return; }
     const id = idUnidade(nome, new Set(estado.unidades.map(u => u.id)));
     atualizar(e => ({ ...e, unidades: [...e.unidades, { id, nome, distrito, cidade: cidade || undefined, cnpjSufixo: sufixoCnpj(nome), apelidos: [nome] }] }));
     setNova({ nome: '', cidade: '' });
