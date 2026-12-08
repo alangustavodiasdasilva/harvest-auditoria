@@ -56,6 +56,9 @@ export interface Alerta {
   documentoFinal: string;
   titulo: string;
   descricao: string;
+  /** Força do indício e o motivo em uma frase. */
+  forca: 'forte' | 'media' | 'fraca';
+  motivo: string;
   timestamp: number;
   cargasEnvolvidas: Carga[];
 }
@@ -95,4 +98,12 @@ export interface ResultadoComparativo {
   carga?: Carga;
   /** Explicação curta quando o status precisa de contexto (rateio, duplicata). */
   observacao?: string;
+}
+
+/** O que foi entendido da planilha ao importar. */
+export interface Leitura {
+  linhas: number;
+  cargas: number;
+  /** Cada dado esperado e o nome da coluna em que foi achado (null = não encontrado). */
+  colunas: { dado: string; coluna: string | null; essencial: boolean }[];
 }

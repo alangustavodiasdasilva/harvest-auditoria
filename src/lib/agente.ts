@@ -17,6 +17,8 @@ export interface Achado {
   titulo: string;
   descricao: string;
   recomendacao: string;
+  /** 'indicio' pede investigação; 'planilha' é falha de preenchimento ou algo que atinge quase tudo. */
+  grupo: 'indicio' | 'planilha';
   /** Cargas afetadas (vazio quando o problema é da planilha inteira, ex.: coluna ausente). */
   cargas: Carga[];
 }
@@ -41,6 +43,8 @@ const ORDEM: Record<Severidade, number> = { critica: 0, alta: 1, media: 2, baixa
 const PESO: Record<Severidade, number> = { critica: 34, alta: 20, media: 10, baixa: 3 };
 
 const soDigitos = (s: string) => s.replace(/\D/g, '');
+/** Regras que apontam falha de preenchimento da planilha, não um indício a investigar. */
+const PREENCHIMENTO = new Set(['sem-produtor', 'sem-romaneio', 'sem-teste', 'teste-desconhecido', 'data-invalida', 'doc-invalido', 'sem-placa', 'placa-formato', 'sem-doc-produtor', 'sem-horario', 'sem-auditor', 'produtor-docs', 'doc-nomes', 'rateio']);
 const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
 
 const mediana = (v: number[]) => {
@@ -386,7 +390,7 @@ export function verificarCargas(cargas: Carga[], alertas: Alerta[] = [], agora =
       id: 'testagem-contraditoria', severidade: 'critica', titulo: 'Testagem contraditória',
       descricao: `${plural(alertas.length, 'produtor tem', 'produtores têm')} carga Negativa junto com Positiva ou Declarada. O detalhe de cada um está na aba Auditoria de Divergências.`,
       recomendacao: 'Abra a aba Auditoria de Divergências e investigue cada produtor.',
-      cargas: contraditorias,
+      cargas: contraditorias, grupo: 'indicio',
     });
   }
 
@@ -400,11 +404,13 @@ export function verificarCargas(cargas: Carga[], alertas: Alerta[] = [], agora =
         id: r.id, severidade: ['sem-peso', 'sem-teste', 'sem-produtor', 'sem-romaneio'].includes(r.id) ? r.severidade : 'baixa', titulo: `Coluna não encontrada: ${r.coluna}`,
         descricao: `Nenhuma carga tem esse dado. A coluna provavelmente não existe na planilha ou está com um nome que o sistema não reconhece.`,
         recomendacao: `Confira o cabeçalho da planilha. Sem essa coluna, a conferência "${r.titulo}" não tem como ser feita.`,
-        cargas: [],
+        cargas: [], grupo: 'planilha',
       });
       continue;
     }
-    achados.push({ id: r.id, severidade: r.severidade, titulo: r.titulo, descricao: r.descricao(afetadas.length), recomendacao: r.recomendacao, cargas: afetadas });
+    // falha de preenchimento, ou algo que pega mais da metade das cargas, não é indício de uma carga específica
+    const grupo = PREENCHIMENTO.has(r.id) || afetadas.length > total / 2 ? 'planilha' : 'indicio';
+    achados.push({ id: r.id, severidade: r.severidade, titulo: r.titulo, descricao: r.descricao(afetadas.length), recomendacao: r.recomendacao, cargas: afetadas, grupo });
   }
 
   achados.sort((a, b) => ORDEM[a.severidade] - ORDEM[b.severidade] || b.cargas.length - a.cargas.length);

@@ -1,6 +1,6 @@
 import { situacaoDocumento } from './documento';
 import type {
-  Alerta, Analise, Carga, ClasseTeste, Entidade, Linha, ResultadoComparativo, TipoEntidade,
+  Alerta, Analise, Carga, ClasseTeste, Entidade, Leitura, Linha, ResultadoComparativo, TipoEntidade,
 } from './tipos';
 
 /* ------------------------------------------------------------------ */
@@ -278,6 +278,55 @@ export function linhasParaCargas(todas: Linha[]): Carga[] {
   });
 }
 
+function somarCarga(e: Entidade, carga: Carga) {
+  const horaNum = carga.horario.includes(':') ? parseInt(carga.horario.split(':')[0], 10) : -1;
+  const peso = carga.peso;
+  e.totalCargas++;
+  e.pesoTotalEntregue += peso;
+  e.pesoAuditadoTotal += carga.pesoAuditado;
+  e.detalhesCargas.push(carga);
+  if (horaNum >= 0) e.horasCount[horaNum] = (e.horasCount[horaNum] || 0) + 1;
+  switch (carga.classe) {
+    case 'declarada': e.declaradas++; e.pesoDeclaradas += peso; break;
+    case 'positiva': e.testadasPositivas++; e.pesoPositivas += peso; break;
+    case 'negativa': e.testadasNegativas++; e.pesoNegativas += peso; break;
+    case 'participante': e.participantes++; break;
+    default: e.outros++;
+  }
+}
+
+/** Junta uma lista qualquer de cargas num extrato só (ex.: "todas as negativas"). */
+export function resumirCargas(nome: string, cargas: Carga[]): Entidade {
+  const e = novaEntidade('filial', nome, '');
+  for (const c of cargas) somarCarga(e, c);
+  calcularPico([e]);
+  return e;
+}
+
+/** Diz o que foi entendido da planilha: cada dado esperado e em que coluna foi achado. */
+export function diagnosticarLeitura(linhas: Linha[], cargas: number): Leitura {
+  const dados: [string, string[], boolean][] = [
+    ['Filial', COL.filial, true], ['CNPJ da filial', [...COL.cnpjFilial, ...COL.cnpjGenerico], false],
+    ['Produtor', COL.produtor, true], ['CPF/CNPJ do produtor', [...COL.cpfProdutor, ...COL.cnpjGenerico], false],
+    ['Data', COL.data, true], ['Horário', COL.hora, false],
+    ['Romaneio', COL.documento, true], ['Placa', COL.placa, false],
+    ['Peso líquido', COL.peso, true], ['Peso auditado', COL.pesoAuditado, false],
+    ['Resultado do teste', COL.teste, true], ['Acompanhamento', [...COL.naoAcompanhada, ...COL.acompanhada], false],
+    ['Auditor / código da visita', COL.auditor, false],
+  ];
+  // nomes de coluna como estão na planilha, olhando todas as linhas (uma coluna pode começar vazia)
+  const nomes = new Map<string, string>();
+  for (const l of linhas) for (const k in l) if (l[k] !== null && l[k] !== undefined && l[k] !== '') nomes.set(semAcento(k.toLowerCase()), k);
+  return {
+    linhas: linhas.length,
+    cargas,
+    colunas: dados.map(([dado, aceitos, essencial]) => {
+      const achada = aceitos.map(a => nomes.get(semAcento(a.toLowerCase()))).find(Boolean) ?? null;
+      return { dado, coluna: achada, essencial };
+    }),
+  };
+}
+
 /** Agrega cargas por produtor e por filial e detecta os alertas. */
 export function agregar(cargas: Carga[], arquivo: string): Analise {
   const pMap = new Map<string, Entidade>();
@@ -313,23 +362,8 @@ export function agregar(cargas: Carga[], arquivo: string): Analise {
     const f = fMap.get(chaveFilial)!;
     // a mesma filial escrita de formas diferentes passa a usar um rótulo só
     if (carga.unidade !== f.nome) carga.unidade = f.nome;
-    const horaNum = carga.horario.includes(':') ? parseInt(carga.horario.split(':')[0], 10) : -1;
-    const peso = carga.peso;
 
-    for (const e of [p, f]) {
-      e.totalCargas++;
-      e.pesoTotalEntregue += peso;
-      e.pesoAuditadoTotal += carga.pesoAuditado;
-      e.detalhesCargas.push(carga);
-      if (horaNum >= 0) e.horasCount[horaNum] = (e.horasCount[horaNum] || 0) + 1;
-      switch (carga.classe) {
-        case 'declarada': e.declaradas++; e.pesoDeclaradas += peso; break;
-        case 'positiva': e.testadasPositivas++; e.pesoPositivas += peso; break;
-        case 'negativa': e.testadasNegativas++; e.pesoNegativas += peso; break;
-        case 'participante': e.participantes++; break;
-        default: e.outros++;
-      }
-    }
+    for (const e of [p, f]) somarCarga(e, carga);
     if (!p.subitems.includes(f.nome)) p.subitems.push(f.nome);
     if (!f.subitems.includes(p.nome)) f.subitems.push(p.nome);
     if (!p.ligados.includes(f)) p.ligados.push(f);
@@ -348,6 +382,33 @@ export function agregar(cargas: Carga[], arquivo: string): Analise {
 
 export function analisarLinhas(linhas: Linha[], arquivo: string): Analise {
   return agregar(linhasParaCargas(linhas), arquivo);
+}
+
+/**
+ * Quão forte é o indício de testagem contraditória, com o motivo em uma frase.
+ * Forte: resultados opostos no mesmo dia, na mesma placa, ou negativas em maioria.
+ * Fraco: uma única negativa perdida entre muitas outras cargas, espalhadas no tempo.
+ */
+export function forcaDoIndicio(cargas: Carga[]): { forca: Alerta['forca']; motivo: string } {
+  const neg = cargas.filter(c => c.classe === 'negativa');
+  const outras = cargas.filter(c => c.classe !== 'negativa');
+  const pl = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
+  const resumo = `${pl(neg.length, 'negativa', 'negativas')} e ${pl(outras.length, 'outra', 'outras')}`;
+  const placa = (c: Carga) => chavePlaca(c.placa);
+  const filiais = new Set(cargas.map(c => c.unidade)).size;
+  const onde = filiais === 1 ? 'na mesma filial' : `em ${filiais} filiais`;
+
+  const mesmoDia = neg.find(n => n.timestamp && outras.some(o => o.data === n.data));
+  if (mesmoDia) return { forca: 'forte', motivo: `Negativa e outro resultado no mesmo dia (${mesmoDia.data}), ${onde}.` };
+  const mesmaPlaca = neg.find(n => placa(n) && outras.some(o => placa(o) === placa(n)));
+  if (mesmaPlaca && neg.length > 1) return { forca: 'forte', motivo: `${resumo}, com o mesmo caminhão (${mesmaPlaca.placa}) nos dois resultados.` };
+  if (neg.length >= outras.length && neg.length > 1) return { forca: 'forte', motivo: `${resumo}: as negativas são maioria, ${onde}.` };
+
+  const ts = cargas.map(c => c.timestamp).filter(Boolean);
+  const dias = ts.length > 1 ? Math.round((Math.max(...ts) - Math.min(...ts)) / 86400000) : 0;
+  const prazo = ts.length > 1 ? `em ${dias === 0 ? 'um dia' : `${dias} dias`}` : 'sem datas para comparar';
+  if (neg.length === 1 && outras.length >= 8) return { forca: 'fraca', motivo: `1 negativa entre ${outras.length} outras cargas, ${prazo}, ${onde}.` };
+  return { forca: 'media', motivo: `${resumo} ${prazo}, ${onde}${mesmaPlaca ? `, mesma placa (${mesmaPlaca.placa})` : ''}.` };
 }
 
 /**
@@ -373,9 +434,11 @@ export function detectarAlertas(produtores: Entidade[]): Alerta[] {
     // só mostra o final quando há mesmo um número (a célula pode vir com "Não informado")
     const bruto = envolvidas.find(c => c.cnpj.replace(/\D/g, '').length >= 4)?.cnpj ?? '';
     const doc = bruto ? `***${bruto.replace(/\D/g, '').slice(-4)}` : '';
+    const { forca, motivo } = forcaDoIndicio(envolvidas);
     alertas.push({
       tipo: 'TESTAGEM_CONTRADITORIA',
-      nivel: 'CRITICO',
+      nivel: forca === 'forte' ? 'CRITICO' : forca === 'media' ? 'ALTO' : 'MEDIO',
+      forca, motivo,
       produtor: p.nome,
       documentoFinal: doc,
       titulo: 'Testagem contraditória',
@@ -384,7 +447,8 @@ export function detectarAlertas(produtores: Entidade[]): Alerta[] {
       cargasEnvolvidas: envolvidas,
     });
   }
-  return alertas.sort((a, b) => b.timestamp - a.timestamp);
+  const ordem = { forte: 0, media: 1, fraca: 2 };
+  return alertas.sort((a, b) => ordem[a.forca] - ordem[b.forca] || b.timestamp - a.timestamp);
 }
 
 /* ------------------------------------------------------------------ */

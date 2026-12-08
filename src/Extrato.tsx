@@ -60,6 +60,9 @@ export function Extrato({ entidade, arquivo, ativo, anterior, onFechar, onVoltar
     };
   }, [ativo, anterior, onFechar, onVoltar]);
 
+  // peso auditado só é comparado nas cargas que têm esse dado (as outras não são "diferença")
+  const auditadas = entidade.detalhesCargas.filter(c => c.pesoAuditado > 0);
+  const difAuditado = auditadas.reduce((s, c) => s + c.peso - c.pesoAuditado, 0);
   const ordenadas = useMemo(() => [...entidade.detalhesCargas].sort((a, b) => b.timestamp - a.timestamp), [entidade]);
   const quantos = (f: Filtro) => (f === 'todas' ? ordenadas.length : ordenadas.filter(c => (f === 'nao-acompanhada' ? c.naoAcompanhada : c.classe === f)).length);
   const termo = busca.trim();
@@ -84,7 +87,7 @@ export function Extrato({ entidade, arquivo, ativo, anterior, onFechar, onVoltar
               {nome}
               {entidade.cnpj && <span className="cnpj-modal-badge">{ehFilial ? 'CNPJ' : 'CPF/CNPJ'}: {entidade.cnpj}</span>}
             </h2>
-            <span>Extrato detalhado de cargas ({ehFilial ? 'Visão Filial PDR' : 'Visão Produtor'})</span>
+            <span>{entidade.ligados.length === 0 && ehFilial ? 'Lista de cargas' : `Extrato de cargas ${ehFilial ? 'da filial' : 'do produtor'}`}</span>
           </div>
           <div className="modal-acoes">
             <button className="btn-outline botao-baixar" title={filtrando ? 'Baixa só as cargas que estão aparecendo' : 'Baixa o resumo e todas as cargas'}
@@ -100,9 +103,13 @@ export function Extrato({ entidade, arquivo, ativo, anterior, onFechar, onVoltar
         <div className="modal-body">
           <div className="modal-stats glass-panel">
             <div className="m-stat"><Scale size={18} /> <strong>Volume:</strong> {n(entidade.pesoTotalEntregue)} kg</div>
-            <div className="m-stat"><ShieldAlert size={18} /> <strong>Auditado:</strong> {n(entidade.pesoAuditadoTotal)} kg</div>
-            <div className="m-stat"><Truck size={18} /> <strong>Lotações:</strong> {entidade.totalCargas}</div>
-            <div className="m-stat m-stat-pico"><Clock size={18} /> <strong>Pico Local:</strong> {entidade.horarioPico}</div>
+            {auditadas.length > 0 && (
+              <div className="m-stat" title="Só entram as cargas que têm peso auditado"><ShieldAlert size={18} /> <strong>Auditado:</strong> {n(entidade.pesoAuditadoTotal)} kg em {auditadas.length} de {entidade.totalCargas} cargas
+                {Math.abs(difAuditado) > 1 && <span className={difAuditado > 0 ? 'text-red' : ''}> · diferença {n(difAuditado)} kg</span>}
+              </div>
+            )}
+            <div className="m-stat"><Truck size={18} /> <strong>Cargas:</strong> {entidade.totalCargas}</div>
+            {entidade.horarioPico !== 'N/D' && <div className="m-stat"><Clock size={18} /> <strong>Horário com mais cargas:</strong> {entidade.horarioPico}</div>}
           </div>
 
           <div className="extrato-filtros">

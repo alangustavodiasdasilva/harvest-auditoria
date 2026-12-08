@@ -162,6 +162,8 @@ export function exportarAlertas(alertas: Alerta[], origem: string, nomeArquivo: 
     return {
       Produtor: a.produtor,
       'CPF/CNPJ': a.cargasEnvolvidas.find(c => c.cnpj)?.cnpj ?? '',
+      'Indício': a.forca === 'forte' ? 'Forte' : a.forca === 'media' ? 'Médio' : 'Fraco',
+      Motivo: a.motivo,
       Negativas: q('negativa'),
       Positivas: q('positiva'),
       Declaradas: q('declarada'),
@@ -179,8 +181,8 @@ export function exportarAlertas(alertas: Alerta[], origem: string, nomeArquivo: 
 export function exportarRelatorioAgente(r: RelatorioAgente, origem: string, nomeArquivo: string) {
   const resumo: LinhaRel[] = [
     { Item: 'Planilha analisada', Valor: origem },
-    { Item: 'Nota (0 a 100)', Valor: r.nota },
-    { Item: 'Situação', Valor: r.situacao },
+    { Item: 'Indícios para investigar', Valor: r.achados.filter(a => a.grupo === 'indicio').length },
+    { Item: 'Pontos de preenchimento da planilha', Valor: r.achados.filter(a => a.grupo === 'planilha').length },
     { Item: 'Cargas analisadas', Valor: r.cargasAnalisadas },
     { Item: 'Cargas com algum achado', Valor: r.cargasComProblema },
     { Item: 'Conferências feitas', Valor: r.verificacoes.length },
@@ -193,7 +195,7 @@ export function exportarRelatorioAgente(r: RelatorioAgente, origem: string, nome
     '% das cargas': r.cargasAnalisadas && v.id !== 'testagem-contraditoria' ? Math.round((v.qtd / r.cargasAnalisadas) * 1000) / 10 : '',
   }));
   const achados = r.achados.map(a => ({
-    Gravidade: ROTULO_SEVERIDADE[a.severidade], Achado: a.titulo, Cargas: a.cargas.length, 'O que é': a.descricao, 'O que fazer': a.recomendacao,
+    Tipo: a.grupo === 'indicio' ? 'Indício' : 'Preenchimento', Gravidade: ROTULO_SEVERIDADE[a.severidade], Achado: a.titulo, Cargas: a.cargas.length, 'O que é': a.descricao, 'O que fazer': a.recomendacao,
   }));
   const cargas = r.achados.flatMap(a => a.cargas.map(c => ({ Achado: a.titulo, Gravidade: ROTULO_SEVERIDADE[a.severidade], ...linhaDeCarga(c) })));
   return salvar([['Resumo', resumo], ['Conferências', conferencias], ['Achados', achados], ['Cargas por achado', cargas]], nomeArquivo);

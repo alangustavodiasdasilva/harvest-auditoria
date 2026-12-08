@@ -1,8 +1,7 @@
-import { ArrowUpRight, Building2, CalendarDays, ShieldAlert, ShieldCheck, Sparkles, Truck, Users } from 'lucide-react';
-import { AreaMini, BarrasHora, Gomos, LinhaPontos, Medidor, Pirulitos, Rosca } from './Graficos';
-import { ROTULO_SEVERIDADE, type RelatorioAgente } from './lib/agente';
+import { ArrowUpRight, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { type RelatorioAgente } from './lib/agente';
 import { emToneladas, porDia } from './lib/resumo';
-import type { Carga, Entidade } from './lib/tipos';
+import type { Alerta, Carga, Entidade } from './lib/tipos';
 
 const n = (v: number) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(v);
 const pct = (parte: number, total: number) => (total > 0 ? Math.round((parte / total) * 100) : 0);
@@ -11,149 +10,140 @@ interface Props {
   cargas: Carga[];
   filiais: Entidade[];
   produtores: Entidade[];
+  alertas: Alerta[];
   relatorio: RelatorioAgente;
-  /** Abre a seção do agente; com id, já no achado indicado. */
+  /** Abre uma lista de cargas (todas, ou já filtrada por negativas / não acompanhadas). */
+  onAbrirLista: (titulo: string, cargas: Carga[]) => void;
+  onAbrirProdutor: (carga: Carga) => void;
+  onAbrirAuditoria: () => void;
   onAbrirAgente: (id?: string) => void;
 }
 
-/** Painel de resumo no topo das visões de filiais e produtores. */
-export function Resumo({ cargas, filiais, produtores, relatorio, onAbrirAgente }: Props) {
-  const dias = porDia(cargas);
+/** Topo do painel: quatro respostas, o gráfico por dia e a fila do que conferir primeiro. */
+export function Resumo({ cargas, filiais, produtores, alertas, relatorio, onAbrirLista, onAbrirProdutor, onAbrirAuditoria, onAbrirAgente }: Props) {
+  const total = cargas.length;
+  const de = (classe: Carga['classe']) => cargas.filter(c => c.classe === classe);
+  const positivas = de('positiva'), negativas = de('negativa'), declaradas = de('declarada'), participantes = de('participante'), semTeste = de('outro');
+  const testadas = positivas.length + negativas.length;
+  const naoAcomp = cargas.filter(c => c.naoAcompanhada);
   const pesoTotal = cargas.reduce((s, c) => s + c.peso, 0);
-  const cont = { positiva: 0, negativa: 0, declarada: 0, participante: 0, outro: 0 };
-  const horas: Record<number, number> = {};
-  let acompanhadas = 0;
-  for (const c of cargas) {
-    cont[c.classe]++;
-    if (!c.naoAcompanhada) acompanhadas++;
-    if (c.horario.includes(':')) { const h = parseInt(c.horario, 10); if (h >= 0 && h < 24) horas[h] = (horas[h] || 0) + 1; }
-  }
-  // mesma base da rosca ao lado (número de cargas); só entram as que tiveram teste: Positiva ou Negativa
-  const testadas = cont.positiva + cont.negativa;
-  const pctPositiva = pct(cont.positiva, testadas);
-  const pctAcomp = pct(acompanhadas, cargas.length);
+  const pesoNeg = negativas.reduce((s, c) => s + c.peso, 0);
 
-  const acumulado = dias.reduce<number[]>((l, d) => [...l, (l[l.length - 1] ?? 0) + d.peso], []);
-  const ultimos = dias.slice(-7);
-  const ultimo = dias[dias.length - 1], anterior = dias[dias.length - 2];
-  const media = dias.length ? Math.round(cargas.filter(c => c.timestamp).length / dias.length) : 0;
-  const tendencia = ultimo && anterior ? (ultimo.cargas > anterior.cargas ? 'Subindo' : ultimo.cargas < anterior.cargas ? 'Caindo' : 'Estável') : null;
-  const periodo = dias.length ? (dias.length === 1 ? dias[0].rotulo : `${dias[0].rotulo} a ${ultimo.rotulo}`) : 'sem datas';
+  const dias = porDia(cargas);
+  const periodo = dias.length ? (dias.length === 1 ? dias[0].rotulo : `${dias[0].rotulo} a ${dias[dias.length - 1].rotulo}`) : 'sem datas';
+  const maxDia = Math.max(...dias.map(d => d.cargas), 1);
+  // no máximo uns 7 rótulos de data no eixo, espalhados
+  const passo = Math.max(1, Math.ceil(dias.length / 7));
 
-  const fatias = [
-    { rotulo: 'Positivas', valor: cont.positiva, cor: 'var(--lima)' },
-    { rotulo: 'Declaradas', valor: cont.declarada, cor: 'rgba(var(--texto-rgb), 0.82)' },
-    { rotulo: 'Negativas', valor: cont.negativa, cor: 'var(--perigo)' },
-    { rotulo: 'Participantes', valor: cont.participante, cor: 'var(--info)' },
-    { rotulo: 'Sem teste', valor: cont.outro, cor: 'rgba(var(--texto-rgb), 0.3)' },
-  ].filter(f => f.valor > 0 || f.rotulo === 'Positivas' || f.rotulo === 'Negativas' || f.rotulo === 'Declaradas');
+  const composicao = [
+    { rotulo: 'Positivas', q: positivas.length, cor: 'var(--lima)' },
+    { rotulo: 'Negativas', q: negativas.length, cor: 'var(--perigo)' },
+    { rotulo: 'Declaradas', q: declaradas.length, cor: 'rgba(var(--texto-rgb), 0.55)' },
+    { rotulo: 'Participantes', q: participantes.length, cor: 'var(--info)' },
+    { rotulo: 'Sem teste', q: semTeste.length, cor: 'rgba(var(--texto-rgb), 0.22)' },
+  ].filter(f => f.q > 0);
 
-  const destaque = relatorio.achados.slice(0, 4);
+  // fila: primeiro os produtores com indício forte, depois os indícios do agente
+  const fortes = alertas.filter(a => a.forca === 'forte').slice(0, 3);
+  const indicios = relatorio.achados.filter(a => a.grupo === 'indicio' && a.id !== 'testagem-contraditoria').slice(0, 6 - fortes.length);
+  const restam = alertas.length - fortes.length;
 
   return (
     <section className="resumo" aria-label="Resumo da planilha">
-      <div className="bloco heroi">
-        <div className="heroi-topo">
-          <span className="etiqueta lima"><i className="ponto" /> Planilha em análise</span>
-          <span className="etiqueta"><CalendarDays size={13} /> {periodo}</span>
-        </div>
-        <div className="heroi-numero">
-          <span className="rot">Volume entregue</span>
-          <strong>{emToneladas(pesoTotal)}<small>t</small></strong>
-          <span className="sub">{n(pesoTotal)} kg em {n(cargas.length)} cargas</span>
-        </div>
-        <div className="heroi-fatos">
-          <div><Truck size={16} /><b>{n(cargas.length)}</b><span>cargas</span></div>
-          <div><Building2 size={16} /><b>{n(filiais.length)}</b><span>{filiais.length === 1 ? 'filial' : 'filiais'}</span></div>
-          <div><Users size={16} /><b>{n(produtores.length)}</b><span>{produtores.length === 1 ? 'produtor' : 'produtores'}</span></div>
-        </div>
-        <div className="heroi-acomp">
-          <div className="linha-rot"><span>Cargas acompanhadas</span><b>{pctAcomp}%</b></div>
-          <Gomos pct={pctAcomp} />
-        </div>
+      <div className="indicadores">
+        <button className="indicador" onClick={() => onAbrirLista('Todas as cargas', cargas)} title="Ver todas as cargas">
+          <small>Cargas na planilha</small>
+          <strong>{n(total)}</strong>
+          <span>{emToneladas(pesoTotal)} t · {periodo} · {filiais.length} {filiais.length === 1 ? 'filial' : 'filiais'}</span>
+        </button>
+        <button className="indicador" onClick={() => onAbrirLista('Cargas testadas', [...positivas, ...negativas])} title="Ver as cargas que tiveram teste">
+          <small>Foram testadas</small>
+          <strong>{pct(testadas, total)}<i>%</i></strong>
+          <span>{n(testadas)} de {n(total)} · {n(declaradas.length)} declaradas</span>
+        </button>
+        <button className={`indicador ${negativas.length ? 'alerta' : ''}`} onClick={() => onAbrirLista('Cargas negativas', negativas)} title="Ver as cargas negativas" disabled={!negativas.length}>
+          <small>Negativas</small>
+          <strong>{n(negativas.length)}</strong>
+          <span>{testadas ? `${pct(negativas.length, testadas)}% das testadas · ` : ''}{emToneladas(pesoNeg)} t</span>
+        </button>
+        <button className={`indicador ${alertas.length ? 'alerta' : ''}`} onClick={onAbrirAuditoria} title="Abrir a Auditoria de Divergências">
+          <small>Produtores com divergência</small>
+          <strong>{n(alertas.length)}<i>de {n(produtores.length)}</i></strong>
+          <span>negativa junto com positiva ou declarada</span>
+        </button>
+        <button className={`indicador ${pct(naoAcomp.length, total) >= 20 ? 'atencao' : ''}`} onClick={() => onAbrirLista('Cargas não acompanhadas', naoAcomp)} title="Ver as cargas não acompanhadas" disabled={!naoAcomp.length}>
+          <small>Não acompanhadas</small>
+          <strong>{n(naoAcomp.length)}</strong>
+          <span>{pct(naoAcomp.length, total)}% das cargas</span>
+        </button>
       </div>
 
-      <div className="bloco visao">
-        <div className="bloco-topo">
-          <h2>Visão geral</h2>
-          <span className="etiqueta">{dias.length} {dias.length === 1 ? 'dia' : 'dias'} com carga</span>
+      <div className="bloco composto">
+        <div className="bloco-topo"><h2>Resultado das cargas</h2><span className="etiqueta">% de todas as cargas</span></div>
+        <div className="composicao grande" role="img" aria-label={composicao.map(f => `${f.rotulo} ${f.q}`).join(', ')}>
+          {composicao.map(f => <i key={f.rotulo} style={{ flexGrow: f.q, background: f.cor }} title={`${f.rotulo}: ${n(f.q)}`} />)}
         </div>
-        <div className="minis">
-          <div className="mini">
-            <div className="mini-topo"><span>Volume acumulado</span></div>
-            <div className="mini-valor"><strong>{emToneladas(pesoTotal)}<small>t</small></strong></div>
-            <AreaMini valores={acumulado} descricao="Volume acumulado dia a dia" />
-          </div>
-          <div className="mini">
-            <div className="mini-topo"><span>Cargas por dia</span></div>
-            <div className="mini-valor"><strong>{n(media)}<small>em média</small></strong></div>
-            <Pirulitos itens={ultimos.map(d => ({ rotulo: d.rotulo, valor: d.cargas }))} />
-          </div>
-          <div className="mini">
-            <div className="mini-topo"><span>Último dia{ultimo ? ` · ${ultimo.rotulo}` : ''}</span></div>
-            <div className="mini-valor">
-              <strong>{n(ultimo?.cargas ?? 0)}<small>cargas</small></strong>
-              {tendencia && <span className={`etiqueta ${tendencia === 'Caindo' ? '' : 'lima'}`}>{tendencia}</span>}
+        <ul className="chaves">
+          {composicao.map(f => (
+            <li key={f.rotulo}><i style={{ background: f.cor }} /><span>{f.rotulo}</span><b>{n(f.q)}</b><small>{pct(f.q, total)}%</small></li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="bloco por-dia">
+        <div className="bloco-topo"><h2>Cargas por dia</h2><span className="etiqueta">por resultado</span></div>
+        {dias.length === 0 ? <p className="grafico-vazio">As cargas não têm data legível.</p> : (
+          <>
+            <div className="colunas-dia" role="img" aria-label={`Cargas por dia de ${periodo}`}>
+              {dias.map(d => (
+                <div key={d.ts} title={`${d.rotulo} · ${d.cargas} cargas · ${d.negativas} negativas · ${d.positivas} positivas`}>
+                  <i className="neg" style={{ height: `${(d.negativas / maxDia) * 100}%` }} />
+                  <i className="pos" style={{ height: `${(d.positivas / maxDia) * 100}%` }} />
+                  <i className="res" style={{ height: `${((d.cargas - d.negativas - d.positivas) / maxDia) * 100}%` }} />
+                </div>
+              ))}
             </div>
-            <LinhaPontos valores={dias.map(d => d.cargas)} descricao="Cargas por dia no período" />
-          </div>
-          <div className="mini">
-            <div className="mini-topo"><span>Positivas entre as testadas</span></div>
-            <Medidor pct={pctPositiva} rotulo={`${n(cont.positiva)} de ${n(testadas)} testadas`} />
-          </div>
-        </div>
-      </div>
-
-      <div className="bloco mix">
-        <div className="bloco-topo"><h2>Resultado dos testes</h2><span className="etiqueta">% de todas as cargas</span></div>
-        <div className="mix-corpo">
-          <Rosca fatias={fatias} centro={n(cargas.length)} legenda="cargas" />
-          <ul className="legenda">
-            {fatias.map(f => (
-              <li key={f.rotulo}>
-                <i style={{ background: f.cor }} />
-                <span>{f.rotulo}</span>
-                <b>{pct(f.valor, cargas.length)}%</b>
-                <small>{n(f.valor)}</small>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
-      <div className="bloco horas">
-        <div className="bloco-topo">
-          <h2>Cargas por hora</h2>
-          <span className="etiqueta">hora do dia</span>
-        </div>
-        <BarrasHora contagem={horas} />
+            <div className="eixo-dia">
+              {dias.map((d, i) => <span key={d.ts}>{i % passo === 0 || i === dias.length - 1 ? d.rotulo : ''}</span>)}
+            </div>
+            <ul className="chaves linha">
+              <li><i style={{ background: 'rgba(var(--texto-rgb), 0.45)' }} /><span>Declaradas e outras</span></li>
+              <li><i style={{ background: 'var(--lima)' }} /><span>Positivas</span></li>
+              <li><i style={{ background: 'var(--perigo)' }} /><span>Negativas</span></li>
+              <li className="max"><span>maior dia: {n(maxDia)} cargas</span></li>
+            </ul>
+          </>
+        )}
       </div>
 
       <div className="bloco atencao">
         <div className="bloco-topo">
-          <h2><Sparkles size={16} /> Agente verificador</h2>
-          <button className="botao-seta" onClick={() => onAbrirAgente()} title="Abrir o relatório do agente" aria-label="Abrir o relatório do agente"><ArrowUpRight size={18} /></button>
+          <h2>O que conferir primeiro</h2>
+          <button className="botao-seta" onClick={() => onAbrirAgente()} title="Abrir o agente verificador" aria-label="Abrir o agente verificador"><ArrowUpRight size={18} /></button>
         </div>
-        {destaque.length === 0 ? (
-          <div className="atencao-vazio"><ShieldCheck size={28} /><p>Nenhuma falha encontrada nas {relatorio.verificacoes.length} conferências.</p></div>
+        {fortes.length + indicios.length === 0 ? (
+          <div className="atencao-vazio"><ShieldCheck size={28} /><p>{alertas.length ? 'Nenhum indício forte. Veja os demais na Auditoria.' : 'Nenhum indício encontrado nesta planilha.'}</p></div>
         ) : (
           <ul className="atencao-lista">
-            {destaque.map(a => (
+            {fortes.map((a, i) => (
+              <li key={`a${i}`}>
+                <button onClick={() => a.cargasEnvolvidas[0] && onAbrirProdutor(a.cargasEnvolvidas[0])} title={`Abrir o extrato de ${a.produtor}`}>
+                  <span className="selo sev-critica"><ShieldAlert size={15} /></span>
+                  <span className="atencao-texto"><b>{a.produtor}</b><small>{a.motivo}</small></span>
+                </button>
+              </li>
+            ))}
+            {indicios.map(a => (
               <li key={a.id}>
                 <button onClick={() => onAbrirAgente(a.id)}>
                   <span className={`selo sev-${a.severidade}`}><ShieldAlert size={15} /></span>
-                  <span className="atencao-texto">
-                    <b>{a.titulo}</b>
-                    <small>{ROTULO_SEVERIDADE[a.severidade]}{a.cargas.length ? ` · ${n(a.cargas.length)} ${a.cargas.length === 1 ? 'carga' : 'cargas'}` : ''}</small>
-                  </span>
+                  <span className="atencao-texto"><b>{a.titulo}</b><small>{n(a.cargas.length)} {a.cargas.length === 1 ? 'carga' : 'cargas'}</small></span>
                 </button>
               </li>
             ))}
           </ul>
         )}
-        {relatorio.achados.length > destaque.length && (
-          <button className="ver-tudo" onClick={() => onAbrirAgente()}>Ver os {relatorio.achados.length} achados</button>
-        )}
+        {restam > 0 && <button className="ver-tudo" onClick={onAbrirAuditoria}>Ver os outros {restam} produtores com divergência</button>}
       </div>
     </section>
   );

@@ -1,15 +1,16 @@
 import { useCallback, useMemo, useState, type DragEvent } from 'react';
 
-import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download } from 'lucide-react';
+import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, Building2, EyeOff, Eye, ShieldAlert, Hash, ChevronDown, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download, LayoutGrid, Rows3, CalendarRange, FileSearch } from 'lucide-react';
 import './App.css';
 import { Composicao } from './Graficos';
 import { Resumo } from './Resumo';
 import { Agente } from './Agente';
 import { Extrato } from './Extrato';
 import { verificarCargas } from './lib/agente';
+import { emToneladas } from './lib/resumo';
 import { casa } from './lib/busca';
-import type { Alerta, Carga, Entidade, ResultadoComparativo } from './lib/tipos';
-import { analisarLinhas, compararAcumulado, lerLinhas, nomeSeguro, validarPlanilhaCargas } from './lib/planilha';
+import type { Alerta, Carga, Entidade, Leitura, ResultadoComparativo } from './lib/tipos';
+import { agregar, analisarLinhas, compararAcumulado, diagnosticarLeitura, lerLinhas, nomeSeguro, resumirCargas, validarPlanilhaCargas } from './lib/planilha';
 import { exportarAlertas, exportarCargasRel, exportarComparativo, exportarResumo, semCnpj } from './lib/relatorios';
 
 
@@ -21,9 +22,13 @@ type AlertaCritico = Alerta;
 const ACEITOS = /\.(xlsx|xls)$/i;
 
 function App() {
-const [dataProdutores, setDataProdutores] = useState<EntityData[]>([]);
-const [dataFiliais, setDataFiliais] = useState<EntityData[]>([]);
-const [alertasCriticos, setAlertasCriticos] = useState<AlertaCritico[]>([]);
+// Cargas lidas da planilha (só na memória desta aba) e os filtros que valem para todas as telas
+const [cargasBase, setCargasBase] = useState<CargaDetalhe[]>([]);
+const [leitura, setLeitura] = useState<Leitura | null>(null);
+const [periodo, setPeriodo] = useState({ de: '', ate: '' });
+const [filialGlobal, setFilialGlobal] = useState('');
+const [visao, setVisao] = useState<'cartoes' | 'tabela'>('cartoes');
+const [ordemTabela, setOrdemTabela] = useState<{ col: string; desc: boolean }>({ col: 'peso', desc: true });
 
 const [loading, setLoading] = useState(false);
 const [error, setError] = useState('');
@@ -42,19 +47,34 @@ const voltarExtrato = useCallback(() => setPilha(p => p.slice(0, -1)), []);
 // Auditoria: busca, filial e ordem dos alertas
 const [buscaAlerta, setBuscaAlerta] = useState('');
 const [filialAlerta, setFilialAlerta] = useState('');
-const [ordemAlerta, setOrdemAlerta] = useState<'recentes' | 'negativas' | 'peso' | 'nome'>('recentes');
+const [ordemAlerta, setOrdemAlerta] = useState<'forca' | 'recentes' | 'negativas' | 'peso' | 'nome'>('forca');
 // lista de cartões: mostra em blocos, para não travar com centenas de produtores
 const [paginas, setPaginas] = useState({ chave: '', n: 1 });
 const [erroComp, setErroComp] = useState('');
 const [limiteComp, setLimiteComp] = useState(50);
 const [limiteAlertas, setLimiteAlertas] = useState(20);
+const [alertasAbertos, setAlertasAbertos] = useState<Set<string>>(new Set());
 /** Achado do agente a abrir quando se chega na seção por um atalho. */
 const [achadoFoco, setAchadoFoco] = useState<string | null>(null);
 const abrirAgente = (id?: string) => { setAchadoFoco(id ?? null); setActiveTab('agente'); };
 
-// Estados para o Comparativo
-const [allCargas, setAllCargas] = useState<CargaDetalhe[]>([]);
+// Tudo o que as telas mostram sai daqui: as cargas depois dos filtros gerais, agregadas de novo
+const baseAgregada = useMemo(() => agregar(cargasBase, ''), [cargasBase]);
+const filiaisDaPlanilha = useMemo(() => baseAgregada.filiais.map(f => f.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')), [baseAgregada]);
+const analise = useMemo(() => {
+  const ini = periodo.de ? new Date(`${periodo.de}T00:00:00`).getTime() : 0;
+  const fim = periodo.ate ? new Date(`${periodo.ate}T23:59:59`).getTime() : 0;
+  if (!ini && !fim && !filialGlobal) return baseAgregada;
+  // com período escolhido, carga sem data legível fica de fora
+  return agregar(baseAgregada.cargas.filter(c =>
+    (!filialGlobal || c.unidade === filialGlobal) &&
+    ((!ini && !fim) || (c.timestamp > 0 && (!ini || c.timestamp >= ini) && (!fim || c.timestamp <= fim)))), '');
+}, [baseAgregada, periodo, filialGlobal]);
+const { produtores: dataProdutores, filiais: dataFiliais, alertas: alertasCriticos, cargas: allCargas } = analise;
+const filtroGeralAtivo = Boolean(periodo.de || periodo.ate || filialGlobal);
 const relatorio = useMemo(() => verificarCargas(allCargas, alertasCriticos), [allCargas, alertasCriticos]);
+
+// Estados para o Comparativo
 const [comparativoResult, setComparativoResult] = useState<ResultadoComparativo[]>([]);
 const [selectedFilialForComp, setSelectedFilialForComp] = useState<string>('');
 const [loadingComp, setLoadingComp] = useState(false);
@@ -80,15 +100,12 @@ const renderFilialNameWithCnpj = (unidade: string) => {
 
 /** Volta para a tela de importação limpando tudo (dados, alertas e comparativo). */
 const reiniciar = () => {
-  setDataProdutores([]); setDataFiliais([]); setAlertasCriticos([]); setAllCargas([]);
+  setCargasBase([]); setLeitura(null); setPeriodo({ de: '', ate: '' }); setFilialGlobal('');
   setComparativoResult([]); setSelectedFilialForComp(''); setSelectedEntity(null);
   setSearchTerm(''); setSortBy('padrao'); setError('');
-  setBuscaAlerta(''); setFilialAlerta(''); setOrdemAlerta('recentes');
+  setBuscaAlerta(''); setFilialAlerta(''); setOrdemAlerta('forca'); setAlertasAbertos(new Set());
   setErroComp(''); setFilterStatusComp('TUDO'); setSearchTermResultsComp(''); setLimiteComp(50); setLimiteAlertas(20); setAchadoFoco(null); setCompFilialSearch('');
 };
-
-const tituloAlerta = (a: AlertaCritico) =>
-  `Alerta de Testagem Contraditória: ${a.produtor}${a.documentoFinal ? ` [CNPJ/CPF: ${a.documentoFinal}]` : ''}`;
 
 const handleDownloadModel = () => {
   // BASE_URL acompanha o endereço em que o site estiver publicado
@@ -110,10 +127,9 @@ const processarArquivo = async (file: File) => {
     if (invalida) throw new Error(invalida);
     const analise = analisarLinhas(linhas, file.name);
     if (analise.cargas.length === 0) throw new Error('Nenhuma carga encontrada na planilha.');
-    setDataProdutores(analise.produtores);
-    setDataFiliais(analise.filiais);
-    setAllCargas(analise.cargas);
-    setAlertasCriticos(analise.alertas);
+    setCargasBase(analise.cargas);
+    setLeitura(diagnosticarLeitura(linhas, analise.cargas.length));
+    setPeriodo({ de: '', ate: '' }); setFilialGlobal(''); setPilha([]);
     setArquivo(file.name);
     setComparativoResult([]);
     setSelectedFilialForComp('');
@@ -180,18 +196,15 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
   const filteredData = activeData.filter(d =>
     casa(searchTerm, [d.nome, ...d.subitems, ...d.detalhesCargas.flatMap(c => [c.placa, c.documento])], [d.cnpj]));
 
-  const globalTotais = dataProdutores.reduce((acc, curr) => ({
-    cargas: acc.cargas + curr.totalCargas,
-    peso: acc.peso + curr.pesoTotalEntregue,
-    declaradas: acc.declaradas + curr.declaradas,
-    positivas: acc.positivas + curr.testadasPositivas,
-    negativas: acc.negativas + curr.testadasNegativas,
-    participantes: acc.participantes + curr.participantes,
-    outros: acc.outros + curr.outros,
-    pesoAuditado: acc.pesoAuditado + curr.pesoAuditadoTotal,
-  }), { cargas: 0, peso: 0, declaradas: 0, positivas: 0, negativas: 0, participantes: 0, outros: 0, pesoAuditado: 0 });
-
-  const temDados = dataProdutores.length > 0 || dataFiliais.length > 0;
+  const temDados = cargasBase.length > 0;
+  const colunasFaltando = leitura?.colunas.filter(c => !c.coluna) ?? [];
+  const limitesData = useMemo(() => {
+    const ts = cargasBase.map(c => c.timestamp).filter(Boolean);
+    const iso = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    return ts.length ? { min: iso(Math.min(...ts)), max: iso(Math.max(...ts)) } : { min: '', max: '' };
+  }, [cargasBase]);
+  /** Mudar um filtro geral fecha extratos e zera o comparativo, que eram do recorte anterior. */
+  const aoFiltrar = () => { setPilha([]); limparComparativo(); setSelectedFilialForComp(''); };
 
   const nomeDe = (e: EntityData) => (e.tipo === 'filial' ? semCnpj(e.nome) : e.nome);
   /** Quem tem carga negativa aparece primeiro nas etiquetas do cartão. */
@@ -200,8 +213,31 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
     return [...e.ligados].sort((a, b) => neg(b) - neg(a));
   };
 
+  const comAlerta = useMemo(() => new Set(alertasCriticos.flatMap(a => a.cargasEnvolvidas)), [alertasCriticos]);
+  /** Produtor: 1 se tem testagem contraditória. Filial: quantos dos seus produtores têm. */
+  const divergencias = (e: EntityData) => e.tipo === 'produtor'
+    ? (e.detalhesCargas.some(c => comAlerta.has(c)) ? 1 : 0)
+    : e.ligados.filter(p => p.detalhesCargas.some(c => comAlerta.has(c))).length;
+  const pctTestadas = (e: EntityData) => (e.totalCargas ? Math.round(((e.testadasPositivas + e.testadasNegativas) / e.totalCargas) * 100) : 0);
+  const COLUNAS_TABELA = [
+    { id: 'nome', rotulo: 'Nome', v: (e: EntityData) => nomeDe(e) },
+    { id: 'cargas', rotulo: 'Cargas', v: (e: EntityData) => e.totalCargas },
+    { id: 'peso', rotulo: 'Entregue', v: (e: EntityData) => e.pesoTotalEntregue },
+    { id: 'testadas', rotulo: 'Testadas', v: pctTestadas },
+    { id: 'positivas', rotulo: 'Positivas', v: (e: EntityData) => e.testadasPositivas },
+    { id: 'negativas', rotulo: 'Negativas', v: (e: EntityData) => e.testadasNegativas },
+    { id: 'declaradas', rotulo: 'Declaradas', v: (e: EntityData) => e.declaradas },
+    { id: 'divergencia', rotulo: 'Divergência', v: divergencias },
+  ];
+  const colOrdem = COLUNAS_TABELA.find(c => c.id === ordemTabela.col) ?? COLUNAS_TABELA[2];
+  const linhasTabela = [...filteredData].sort((a, b) => {
+    const x = colOrdem.v(a), y = colOrdem.v(b);
+    const r = typeof x === 'string' ? x.localeCompare(String(y), 'pt-BR') : (x as number) - (y as number);
+    return ordemTabela.desc ? -r : r;
+  });
+
   const POR_PAGINA = 60;
-  const chaveLista = `${activeTab}|${searchTerm}|${sortBy}`;
+  const chaveLista = `${activeTab}|${searchTerm}|${sortBy}|${visao}`;
   const limite = (paginas.chave === chaveLista ? paginas.n : 1) * POR_PAGINA;
   const cartoesVisiveis = filteredData.slice(0, limite);
 
@@ -225,6 +261,18 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acao(); } },
   });
 
+  const FORCA = { forte: 0, media: 1, fraca: 2 };
+  /** Nome claro para cada situação do comparativo (em vez de chamar tudo de "possível rateio"). */
+  const rotuloStatus = (r: ResultadoComparativo) => {
+    if (r.status === 'OK') return 'Confere';
+    if (r.status === 'DIVERGENTE') return r.divergencias.teste ? 'Teste diferente' : 'Soma não fecha';
+    if (r.status === 'NÃO ENCONTRADO NA AUDITORIA') return 'Só no acumulado';
+    if (r.status === 'AUDITADA FORA DO ACUMULADO') return 'Só na auditoria';
+    if (r.status === 'DUPLICADO NO ACUMULADO') return 'Linha duplicada';
+    if (r.observacao?.startsWith('Rateio confere')) return 'Rateio confere';
+    const d = [r.divergencias.peso && 'peso', r.divergencias.produtor && 'produtor', r.divergencias.placa && 'placa'].filter(Boolean);
+    return d.length ? `${d.join(', ').replace(/^./, c => c.toUpperCase())} diferente` : 'Diferença';
+  };
   const pesoNeg = (a: AlertaCritico) => a.cargasEnvolvidas.reduce((s, c) => s + (c.classe === 'negativa' ? c.peso : 0), 0);
   const qtdNeg = (a: AlertaCritico) => a.cargasEnvolvidas.filter(c => c.classe === 'negativa').length;
   const filiaisComAlerta = [...new Set(alertasCriticos.flatMap(a => a.cargasEnvolvidas.map(c => c.unidade)))].sort();
@@ -234,7 +282,8 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
     .sort((a, b) => ordemAlerta === 'negativas' ? qtdNeg(b) - qtdNeg(a)
       : ordemAlerta === 'peso' ? pesoNeg(b) - pesoNeg(a)
       : ordemAlerta === 'nome' ? a.produtor.localeCompare(b.produtor, 'pt-BR')
-      : b.timestamp - a.timestamp);
+      : ordemAlerta === 'recentes' ? b.timestamp - a.timestamp
+      : FORCA[a.forca] - FORCA[b.forca] || b.timestamp - a.timestamp);
   /** Abre o extrato do produtor ou da filial de uma carga, sem sair da tela atual. */
   const abrirProdutor = (carga: CargaDetalhe) => {
     const p = dataProdutores.find(x => x.detalhesCargas.includes(carga));
@@ -335,7 +384,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
         )}
       </header>
 
-      {(!dataProdutores.length && !dataFiliais.length) && (
+      {!temDados && (
         <div className="upload-section">
           <label className={`upload-box glass-panel ${arrastando ? 'arrastando' : ''}`}
             onDragOver={e => { e.preventDefault(); setArrastando(true); }} onDragLeave={() => setArrastando(false)}
@@ -356,7 +405,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
         </div>
       )}
 
-      {(dataProdutores.length > 0 || dataFiliais.length > 0) && (
+      {temDados && (
         <div className="dashboard">
 
           <nav className="tabs-container" aria-label="Seções">
@@ -380,12 +429,53 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
             </button>
           </nav>
 
+          <div className="barra-geral">
+            <label className="campo-data"><CalendarRange size={15} /> <span>De</span>
+              <input type="date" value={periodo.de} min={limitesData.min} max={periodo.ate || limitesData.max} onChange={e => { setPeriodo({ ...periodo, de: e.target.value }); aoFiltrar(); }} />
+            </label>
+            <label className="campo-data"><span>até</span>
+              <input type="date" value={periodo.ate} min={periodo.de || limitesData.min} max={limitesData.max} onChange={e => { setPeriodo({ ...periodo, ate: e.target.value }); aoFiltrar(); }} />
+            </label>
+            {filiaisDaPlanilha.length > 1 && (
+              <select className="filter-select" title="Mostrar só uma filial em todas as telas" value={filialGlobal} onChange={e => { setFilialGlobal(e.target.value); aoFiltrar(); }}>
+                <option value="">Todas as filiais</option>
+                {filiaisDaPlanilha.map(f => <option key={f} value={f}>{semCnpj(f)}</option>)}
+              </select>
+            )}
+            {filtroGeralAtivo && (
+              <>
+                <span className="etiqueta lima">Mostrando {formatNumber(allCargas.length)} de {formatNumber(cargasBase.length)} cargas</span>
+                <button className="btn-text" onClick={() => { setPeriodo({ de: '', ate: '' }); setFilialGlobal(''); aoFiltrar(); }}>Limpar filtros</button>
+              </>
+            )}
+            {leitura && (
+              <details className="leitura">
+                <summary><FileSearch size={15} /> O que foi lido: {formatNumber(leitura.cargas)} cargas
+                  {colunasFaltando.length > 0 && <span className={`etiqueta ${colunasFaltando.some(c => c.essencial) ? 'sev-critica' : 'sev-media'}`}>{colunasFaltando.length} {colunasFaltando.length === 1 ? 'dado não encontrado' : 'dados não encontrados'}</span>}
+                </summary>
+                <div className="leitura-corpo">
+                  <p>{formatNumber(leitura.linhas)} linhas na planilha, {formatNumber(leitura.cargas)} viraram cargas{leitura.linhas > leitura.cargas ? ` (${leitura.linhas - leitura.cargas} sem romaneio, teste, placa nem data foram ignoradas, como linhas de total)` : ''}.</p>
+                  <ul>
+                    {leitura.colunas.map(c => (
+                      <li key={c.dado} className={c.coluna ? 'ok' : c.essencial ? 'falta essencial' : 'falta'}>
+                        <b>{c.dado}</b>
+                        <span>{c.coluna ? `coluna "${c.coluna}"` : c.essencial ? 'não encontrado — as análises que dependem dele ficam incompletas' : 'não encontrado'}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </details>
+            )}
+          </div>
+
           {dataFiliais.length === 1 && dataFiliais[0].nome === 'UNIDADE DESCONHECIDA' && (
             <div className="error-msg aviso-planilha"><AlertTriangle size={20} /> Esta planilha não tem coluna de filial: todas as cargas ficaram em "UNIDADE DESCONHECIDA". Se você enviou o acumulado por engano, clique em "Subir outra" e envie a planilha de cargas.</div>
           )}
 
           {(activeTab === 'produtor' || activeTab === 'filial') && (
-            <Resumo cargas={allCargas} filiais={dataFiliais} produtores={dataProdutores} relatorio={relatorio} onAbrirAgente={abrirAgente} />
+            <Resumo cargas={allCargas} filiais={dataFiliais} produtores={dataProdutores} alertas={alertasCriticos} relatorio={relatorio}
+              onAbrirLista={(titulo, cargas) => setSelectedEntity(resumirCargas(titulo, cargas))} onAbrirProdutor={abrirProdutor}
+              onAbrirAuditoria={() => setActiveTab('auditoria')} onAbrirAgente={abrirAgente} />
           )}
           {activeTab === 'agente' && <Agente key={achadoFoco ?? ''} relatorio={relatorio} tabela={renderMiniTable} arquivo={arquivo} foco={achadoFoco} onAbrirAuditoria={() => setActiveTab('auditoria')} />}
 
@@ -398,6 +488,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                   <>
                     <div className="resumo-alertas">
                       <span className="etiqueta sev-critica">{alertasCriticos.length} {alertasCriticos.length === 1 ? 'produtor' : 'produtores'} com testagem contraditória</span>
+                      <span className="etiqueta">{alertasCriticos.filter(a => a.forca === 'forte').length} com indício forte</span>
                       <span className="etiqueta">{alertasCriticos.reduce((s, a) => s + qtdNeg(a), 0)} cargas negativas</span>
                       <span className="etiqueta">{formatNumber(alertasCriticos.reduce((s, a) => s + pesoNeg(a), 0))} kg em negativas</span>
                     </div>
@@ -414,6 +505,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                           </select>
                         )}
                         <select title="Ordenar alertas" className="filter-select" value={ordemAlerta} onChange={e => setOrdemAlerta(e.target.value as typeof ordemAlerta)}>
+                          <option value="forca">Indício mais forte primeiro</option>
                           <option value="recentes">Mais recentes primeiro</option>
                           <option value="negativas">Mais cargas negativas</option>
                           <option value="peso">Maior peso em negativas</option>
@@ -452,15 +544,19 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                     />
                   </div>
                   <div className="filter-group">
-                    <select title="Filtrar" className="filter-select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-                      <option value="padrao">Padrão Original (Sem Filtro)</option>
-                      <option value="volume">Maior Volume (Kg)</option>
-                      <option value="positivas">Mais Cargas Positivas</option>
-                      <option value="negativas">Mais Cargas Negativas</option>
-                      <option value="declaradas">Mais Declaradas (Cegas)</option>
-                      <option value="auditado">Maior Volume Auditado</option>
-                      <option value="cargas">Maior Lotações Totais</option>
-                    </select>
+                    <div className="alternador" role="group" aria-label="Forma de ver">
+                      <button className={visao === 'cartoes' ? 'ativo' : ''} aria-pressed={visao === 'cartoes'} onClick={() => setVisao('cartoes')}><LayoutGrid size={16} /> Cartões</button>
+                      <button className={visao === 'tabela' ? 'ativo' : ''} aria-pressed={visao === 'tabela'} onClick={() => setVisao('tabela')}><Rows3 size={16} /> Tabela</button>
+                    </div>
+                    {visao === 'cartoes' && (
+                      <select title="Ordenar os cartões" className="filter-select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                        <option value="padrao">Maior volume primeiro</option>
+                        <option value="negativas">Mais cargas negativas</option>
+                        <option value="positivas">Mais cargas positivas</option>
+                        <option value="declaradas">Mais declaradas</option>
+                        <option value="cargas">Mais cargas</option>
+                      </select>
+                    )}
                     <button className="btn-outline botao-baixar" title="Baixa o resumo do que está na tela, com linha de total"
                       onClick={() => exportarResumo(filteredData, activeTab === 'filial' ? 'filial' : 'produtor', arquivo, `resumo_${activeTab === 'filial' ? 'filiais' : 'produtores'}.xlsx`)}>
                       <Download size={16} /> Baixar resumo
@@ -477,31 +573,90 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
             )}
           </div>}
 
-          {(activeTab === 'produtor' || activeTab === 'filial') && (
+          {(activeTab === 'produtor' || activeTab === 'filial') && visao === 'tabela' && (
+            <div className="table-wrapper lista-entidades">
+              <table className="loads-table">
+                <thead>
+                  <tr>
+                    {COLUNAS_TABELA.map(c => (
+                      <th key={c.id} className={c.id === 'nome' ? '' : 'align-right'} aria-sort={ordemTabela.col === c.id ? (ordemTabela.desc ? 'descending' : 'ascending') : 'none'}>
+                        <button className="th-ordenar" onClick={() => setOrdemTabela({ col: c.id, desc: ordemTabela.col === c.id ? !ordemTabela.desc : c.id !== 'nome' })}>
+                          {c.id === 'nome' ? (activeTab === 'filial' ? 'Filial' : 'Produtor') : c.rotulo}{ordemTabela.col === c.id ? (ordemTabela.desc ? ' ↓' : ' ↑') : ''}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {linhasTabela.slice(0, limite).map((e, i) => (
+                    <tr key={i} className="linha-clicavel" onClick={() => setSelectedEntity(e)}>
+                      <td><button className="link-celula" title={`Abrir o extrato de ${nomeDe(e)}`}>{e.tipo === 'filial' ? <Building2 size={14} /> : <User size={14} />}<span>{nomeDe(e)}</span></button></td>
+                      <td className="align-right">{formatNumber(e.totalCargas)}</td>
+                      <td className="align-right">{emToneladas(e.pesoTotalEntregue)} t</td>
+                      <td className="align-right">{pctTestadas(e)}%</td>
+                      <td className="align-right">{formatNumber(e.testadasPositivas)}</td>
+                      <td className={`align-right ${e.testadasNegativas ? 'text-red' : ''}`}>{formatNumber(e.testadasNegativas)}</td>
+                      <td className="align-right">{formatNumber(e.declaradas)}</td>
+                      <td className="align-right">{divergencias(e) > 0 ? <span className="etiqueta sev-critica">{e.tipo === 'filial' ? divergencias(e) : 'sim'}</span> : '—'}</td>
+                    </tr>
+                  ))}
+                  {linhasTabela.length === 0 && <tr><td colSpan={COLUNAS_TABELA.length} className="tabela-vazia">Nenhum dado encontrado para a sua busca.</td></tr>}
+                </tbody>
+              </table>
+              {linhasTabela.length > limite && (
+                <button className="ver-tudo mostrar-mais" onClick={() => setPaginas({ chave: chaveLista, n: limite / POR_PAGINA + 1 })}>
+                  Mostrar mais {Math.min(POR_PAGINA, linhasTabela.length - limite)} (faltam {linhasTabela.length - limite} de {linhasTabela.length})
+                </button>
+              )}
+            </div>
+          )}
+
+          {(activeTab === 'produtor' || activeTab === 'filial') && visao === 'cartoes' && (
             <div className="cards-grid">
               {cartoesVisiveis.map((entity, idx) => {
-                const hasAlert = entity.testadasNegativas > 0 && (entity.testadasPositivas > 0 || entity.declaradas > 0);
-                const totalMapeadas = entity.testadasPositivas + entity.testadasNegativas + entity.declaradas;
-
+                const div = divergencias(entity);
                 return (
-                  <div
-                    key={idx}
-                    className={`card glass-panel clickable-card ${hasAlert && totalMapeadas > 0 && activeTab === 'produtor' ? 'card-alert-red' : ''}`}
+                  <div key={idx} className={`card glass-panel clickable-card ${div > 0 ? 'card-alert-red' : ''}`}
                     role="button" tabIndex={0} aria-label={`Abrir o extrato de ${entity.nome}`}
                     onClick={() => setSelectedEntity(entity)}
-                    onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); setSelectedEntity(entity); } }}
-                  >
+                    onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); setSelectedEntity(entity); } }}>
                     <div className="card-header">
                       <div className="produtor-info">
-                        <div className="avatar">
-                          {activeTab === 'produtor' ? <User size={20} /> : <Building2 size={20} />}
-                        </div>
+                        <div className="avatar">{entity.tipo === 'produtor' ? <User size={20} /> : <Building2 size={20} />}</div>
                         <h3 title={nomeDe(entity)}>
                           <span className="nome-ent">{nomeDe(entity)}</span>
                           <div className="cnpj-badge">{entity.cnpj ? <><Hash size={10} /> {entity.cnpj}</> : '\u00a0'}</div>
                         </h3>
-                        {entity.testadasNegativas > 0 && <span className={`etiqueta estado ${hasAlert && activeTab === 'produtor' ? 'sev-critica' : 'sev-media'}`}>{entity.testadasNegativas} neg.</span>}
                       </div>
+                      <div className="selo-linha">
+                        {div > 0
+                          ? <span className="etiqueta sev-critica"><ShieldAlert size={12} /> {entity.tipo === 'filial' ? `${div} ${div === 1 ? 'produtor' : 'produtores'} com divergência` : 'Testagem contraditória'}</span>
+                          : entity.testadasNegativas > 0
+                            ? <span className="etiqueta sev-media">{entity.testadasNegativas} {entity.testadasNegativas === 1 ? 'negativa' : 'negativas'}, sem divergência</span>
+                            : <span className="etiqueta">Sem negativas</span>}
+                      </div>
+                    </div>
+
+                    <div className="card-body">
+                      <div className="tres-numeros">
+                        <div><b>{formatNumber(entity.totalCargas)}</b><span>cargas</span></div>
+                        <div><b>{emToneladas(entity.pesoTotalEntregue)} t</b><span>entregue</span></div>
+                        <div><b>{pctTestadas(entity)}%</b><span>testadas</span></div>
+                      </div>
+                      <Composicao fatias={[
+                        { rotulo: 'Positivas', valor: entity.testadasPositivas, cor: 'var(--lima)' },
+                        { rotulo: 'Negativas', valor: entity.testadasNegativas, cor: 'var(--perigo)' },
+                        { rotulo: 'Declaradas', valor: entity.declaradas, cor: 'rgba(var(--texto-rgb), 0.55)' },
+                        { rotulo: 'Participantes', valor: entity.participantes, cor: 'var(--info)' },
+                        { rotulo: 'Sem teste', valor: entity.outros, cor: 'rgba(var(--texto-rgb), 0.22)' },
+                      ]} />
+                      <ul className="chaves compacta">
+                        {entity.testadasPositivas > 0 && <li><i style={{ background: 'var(--lima)' }} /><span>{entity.testadasPositivas} positivas</span></li>}
+                        {entity.testadasNegativas > 0 && <li><i style={{ background: 'var(--perigo)' }} /><span>{entity.testadasNegativas} negativas</span></li>}
+                        {entity.declaradas > 0 && <li><i style={{ background: 'rgba(var(--texto-rgb), 0.55)' }} /><span>{entity.declaradas} declaradas</span></li>}
+                        {entity.participantes > 0 && <li><i style={{ background: 'var(--info)' }} /><span>{entity.participantes} particip.</span></li>}
+                        {entity.outros > 0 && <li><i style={{ background: 'rgba(var(--texto-rgb), 0.22)' }} /><span>{entity.outros} sem teste</span></li>}
+                      </ul>
                       <div className="unidades-tags">
                         {ligadosEmOrdem(entity).slice(0, 2).map((outro, i) => (
                           <button key={i} className="tag-unidade clickable-link" title={`Abrir o extrato de ${nomeDe(outro)}`}
@@ -514,85 +669,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                           <span className="tag-unidade tag-more" title={`Mais ${entity.ligados.length - 2}: abra o extrato para ver todos`}>+{entity.ligados.length - 2}</span>
                         )}
                       </div>
-                    </div>
-
-                    <div className="card-body">
-                      <div className="volume-display">
-                        <div className="vol-item">
-                          <span className="vol-label">Cargas (Qtd)</span>
-                          <span className="vol-val">{formatNumber(entity.totalCargas)}</span>
-                        </div>
-                        <div className="vol-divider"></div>
-                        <div className="vol-item">
-                          <span className="vol-label">Peso Entregue</span>
-                          <span className="vol-val highlight">{formatNumber(entity.pesoTotalEntregue)} <small>kg</small></span>
-                        </div>
-                        <div className="vol-divider"></div>
-                        <div className="vol-item">
-                          <span className="vol-label">Peso Auditado</span>
-                          <span className="vol-val text-cyan">{formatNumber(entity.pesoAuditadoTotal)} <small>kg</small></span>
-                        </div>
-                        <div className="vol-divider"></div>
-                        <div className="vol-item">
-                          <span className="vol-label">Diferença</span>
-                          {entity.pesoAuditadoTotal > 0 && Math.abs(entity.pesoTotalEntregue - entity.pesoAuditadoTotal) > 1 ? (
-                            <span className={`vol-val ${entity.pesoTotalEntregue > entity.pesoAuditadoTotal ? 'text-red' : 'text-green'}`}>
-                              {formatNumber(entity.pesoTotalEntregue - entity.pesoAuditadoTotal)} <small>kg</small>
-                            </span>
-                          ) : <span className="vol-val vol-nulo">—</span>}
-                        </div>
-                      </div>
-
-                      <div className={`pico-alert ${entity.horarioPico === 'N/D' ? 'sem-pico' : ''}`}>
-                        <Clock size={16} className="text-orange" />
-                        <strong>Horário de Pico:</strong> {entity.horarioPico === 'N/D' ? 'sem horário' : entity.horarioPico}
-                      </div>
-
-                      <Composicao fatias={[
-                        { rotulo: 'Positivas', valor: entity.pesoPositivas, cor: 'var(--lima)' },
-                        { rotulo: 'Declaradas', valor: entity.pesoDeclaradas, cor: 'rgba(var(--texto-rgb), 0.7)' },
-                        { rotulo: 'Negativas', valor: entity.pesoNegativas, cor: 'var(--perigo)' },
-                      ]} />
-
-                      <div className="results-breakdown dynamic-grid">
-                        <div className="result-pill gray">
-                          <span className="r-label">Declarada</span>
-                          <span className="r-val flex-column-center">
-                            <b>{formatNumber(entity.pesoDeclaradas)}</b>
-                            <small className="peso-small">kg · {entity.declaradas} un</small>
-                          </span>
-                        </div>
-                        {(entity.participantes > 0 || globalTotais.participantes > 0) && (
-                          <div className="result-pill blue">
-                            <span className="r-label">Particip.</span>
-                            <span className="r-val flex-column-center"><b>{entity.participantes}</b><small className="peso-small">cargas</small></span>
-                          </div>
-                        )}
-                        <div className="result-pill red">
-                          <span className="r-label">Negativas</span>
-                          <span className="r-val flex-column-center">
-                            <b>{formatNumber(entity.pesoNegativas)}</b>
-                            <small className="peso-small">kg · {entity.testadasNegativas} un</small>
-                          </span>
-                        </div>
-                        <div className="result-pill green">
-                          <span className="r-label">Positivas</span>
-                          <span className="r-val flex-column-center">
-                            <b>{formatNumber(entity.pesoPositivas)}</b>
-                            <small className="peso-small">kg · {entity.testadasPositivas} un</small>
-                          </span>
-                        </div>
-                      </div>
-
-                      {entity.outros > 0 && (
-                        <div className="result-extras">
-                          <span className="extra-label">Outros Sem Teste/Nulo:</span>
-                          <span className="extra-val">{entity.outros}</span>
-                        </div>
-                      )}
-                      <button className="view-details-btn">
-                        Ver Extrato de Cargas
-                      </button>
+                      <button className="view-details-btn">Ver Extrato de Cargas</button>
                     </div>
                   </div>
                 );
@@ -625,27 +702,39 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                   {alertasVisiveis.length === 0 && (
                     <div className="empty-search">Nenhum alerta com esse filtro. <button className="btn-text" onClick={() => { setBuscaAlerta(''); setFilialAlerta(''); }}>Limpar filtros</button></div>
                   )}
-                  {alertasVisiveis.slice(0, limiteAlertas).map((alerta, j) => (
-                    <div key={j} className={`alerta-box glass-panel ${alerta.nivel === 'CRITICO' ? 'alerta-red' : 'alerta-orange'}`}>
-                      <div className="al-header">
-                        {alerta.nivel === 'CRITICO' ? <ShieldAlert size={28} className="al-icon-red" /> : <AlertTriangle size={28} className="al-icon-orange" />}
-                        <h3>{tituloAlerta(alerta)}</h3>
-                        {alerta.cargasEnvolvidas[0] && (
-                          <button className="btn-outline botao-baixar" onClick={() => abrirProdutor(alerta.cargasEnvolvidas[0])}>
-                            <User size={16} /> <span>Abrir produtor</span>
+                  {alertasVisiveis.slice(0, limiteAlertas).map((alerta, j) => {
+                    const chave = `${alerta.produtor}|${alerta.documentoFinal}|${alerta.timestamp}`;
+                    const aberto = alertasAbertos.has(chave);
+                    const alternar = () => setAlertasAbertos(v => { const n = new Set(v); if (n.has(chave)) n.delete(chave); else n.add(chave); return n; });
+                    return (
+                      <div key={j} className={`alerta-box glass-panel forca-${alerta.forca}`}>
+                        <div className="al-linha">
+                          <button className="al-resumo" aria-expanded={aberto} onClick={alternar} title={aberto ? 'Recolher as cargas' : 'Ver as cargas envolvidas'}>
+                            <ChevronDown size={18} className={aberto ? 'virado' : ''} />
+                            <span className="al-nome"><b>{alerta.produtor}</b>{alerta.documentoFinal && <small>CPF/CNPJ final {alerta.documentoFinal.replace('***', '')}</small>}</span>
+                            <span className={`etiqueta ${alerta.forca === 'forte' ? 'sev-critica' : alerta.forca === 'media' ? 'sev-media' : ''}`}>
+                              {alerta.forca === 'forte' ? 'Indício forte' : alerta.forca === 'media' ? 'Indício médio' : 'Indício fraco'}
+                            </span>
+                            <span className="pontos" aria-label="Sequência dos resultados no tempo">
+                              {alerta.cargasEnvolvidas.slice(0, 24).map((c, k) => <i key={k} className={c.classe} title={`${c.data} · ${c.resultadoTeste}`} />)}
+                              {alerta.cargasEnvolvidas.length > 24 && <small>+{alerta.cargasEnvolvidas.length - 24}</small>}
+                            </span>
+                            <span className="al-motivo">{alerta.motivo}</span>
                           </button>
-                        )}
-                        <button className="botao-seta" title="Baixar as cargas deste alerta (.xlsx)" aria-label="Baixar as cargas deste alerta"
-                          onClick={() => exportarCargasRel(alerta.cargasEnvolvidas, arquivo, `alerta_${nomeSeguro(alerta.produtor)}.xlsx`, 'Cargas do alerta')}>
-                          <Download size={17} />
-                        </button>
+                          {alerta.cargasEnvolvidas[0] && (
+                            <button className="btn-outline botao-baixar" onClick={() => abrirProdutor(alerta.cargasEnvolvidas[0])}>
+                              <User size={16} /> <span>Abrir produtor</span>
+                            </button>
+                          )}
+                          <button className="botao-seta" title="Baixar as cargas deste alerta (.xlsx)" aria-label="Baixar as cargas deste alerta"
+                            onClick={() => exportarCargasRel(alerta.cargasEnvolvidas, arquivo, `alerta_${nomeSeguro(alerta.produtor) || 'produtor'}.xlsx`, 'Cargas do alerta')}>
+                            <Download size={17} />
+                          </button>
+                        </div>
+                        {aberto && <div className="al-body">{renderMiniTable(alerta.cargasEnvolvidas)}</div>}
                       </div>
-                      <div className="al-body">
-                        <p>{alerta.descricao}</p>
-                        {alerta.cargasEnvolvidas && alerta.cargasEnvolvidas.length > 0 && renderMiniTable(alerta.cargasEnvolvidas)}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {alertasVisiveis.length > limiteAlertas && (
                     <button className="ver-tudo mostrar-mais" onClick={() => setLimiteAlertas(limiteAlertas + 20)}>
                       Mostrar mais 20 (faltam {alertasVisiveis.length - limiteAlertas} de {alertasVisiveis.length})
@@ -736,21 +825,21 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                     <div className={`c-stat-card green clickable ${filterStatusComp === 'OK' ? 'active-filter' : ''}`} aria-pressed={filterStatusComp === 'OK'} {...comoBotao(() => { setFilterStatusComp('OK'); setLimiteComp(50); })}>
                       <div className="cs-icon green"><CheckCircle size={20} /></div>
                       <div className="cs-info">
-                        <span className="cs-label">Conformes</span>
+                        <span className="cs-label">Conferem</span>
                         <span className="cs-val">{comparativoResult.filter(r => r.status === 'OK').length}</span>
                       </div>
                     </div>
                     <div className={`c-stat-card red clickable ${filterStatusComp === 'DIVERGENTE' ? 'active-filter' : ''}`} aria-pressed={filterStatusComp === 'DIVERGENTE'} {...comoBotao(() => { setFilterStatusComp('DIVERGENTE'); setLimiteComp(50); })}>
                       <div className="cs-icon red"><AlertCircle size={20} /></div>
                       <div className="cs-info">
-                        <span className="cs-label">Divergentes</span>
+                        <span className="cs-label">Teste diferente</span>
                         <span className="cs-val">{comparativoResult.filter(r => r.status === 'DIVERGENTE' || r.status === 'DUPLICADO NO ACUMULADO').length}</span>
                       </div>
                     </div>
                     <div className={`c-stat-card yellow clickable ${filterStatusComp === 'RATEIO' ? 'active-filter' : ''}`} aria-pressed={filterStatusComp === 'RATEIO'} {...comoBotao(() => { setFilterStatusComp('RATEIO'); setLimiteComp(50); })}>
                       <div className="cs-icon yellow"><Scale size={20} /></div>
                       <div className="cs-info">
-                        <span className="cs-label">Possíveis Rateios</span>
+                        <span className="cs-label">Peso, produtor ou placa</span>
                         <span className="cs-val">{comparativoResult.filter(r => r.status === 'POSSÍVEL RATEIO').length}</span>
                       </div>
                     </div>
@@ -769,6 +858,10 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       </div>
                     </div>
                   </div>
+
+                  {comparativoResult.some(r => r.status === 'AUDITADA FORA DO ACUMULADO') && (
+                    <p className="nota-comp">"Só na auditoria" conta as cargas auditadas ({selectedFilialForComp === 'TODAS' ? 'todas as filiais' : semCnpj(selectedFilialForComp)}{filtroGeralAtivo ? ', no período filtrado' : ''}) que não aparecem no acumulado enviado. Se o acumulado for de outro período ou de outra filial, esse número sobe sem ser problema.</p>
+                  )}
 
                   <div className="comp-table-container">
                     <div className="results-header-with-search">
@@ -807,7 +900,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                                 <td><strong>#{res.romaneio}</strong></td>
                                 <td>
                                   <span className={`status-badge ${res.status === 'OK' ? 'bg-green' : res.status === 'POSSÍVEL RATEIO' ? 'bg-yellow' : res.status === 'DIVERGENTE' || res.status === 'DUPLICADO NO ACUMULADO' ? 'bg-red' : res.status === 'AUDITADA FORA DO ACUMULADO' ? 'bg-blue' : 'bg-gray'}`}>
-                                    {res.status}
+                                    {rotuloStatus(res)}
                                   </span>
                                 </td>
                                 <td>
