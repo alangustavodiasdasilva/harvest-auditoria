@@ -1,73 +1,43 @@
-# React + TypeScript + Vite
+# Harvest · Auditoria de cargas
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Painel web para auditar o relatório de acompanhamento de cargas.
 
-Currently, two official plugins are available:
+**Publicado em:** GitHub Pages (`/harvest-auditoria/`). O deploy roda a cada push na `main` e também pode ser disparado à mão em *Actions → Deploy to GitHub Pages → Run workflow*.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## O que faz
 
-## React Compiler
+| Aba | Para quê |
+|---|---|
+| **Visão Filiais / Visão Produtores** | Volume entregue e auditado, testes (positiva, negativa, declarada, participante), horário de pico e extrato de cargas de cada um |
+| **Auditoria de Divergências** | Produtores com carga **Negativa** misturada a **Positiva** ou **Declarada** (testagem contraditória) |
+| **Comparativo Acumulado** | Batimento romaneio a romaneio (romaneio + placa) entre o auditado e a planilha do acumulado |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+O cabeçalho da planilha é detectado nas 10 primeiras linhas e as colunas são reconhecidas por vários nomes (veja `COL` em `src/lib/planilha.ts`).
 
-## Expanding the ESLint configuration
+## Proteção de dados (LGPD)
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+A planilha traz nomes e CPF/CNPJ de produtores. Ela é lida **só no navegador**: não é enviada a nenhum servidor e não é gravada. Ao fechar ou recarregar a página, os dados somem.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Desenvolvimento
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm ci
+npm run dev      # servidor local
+npm run lint
+npm test         # testes das regras de auditoria (vitest)
+npm run build
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Pull requests rodam lint, testes e build no CI (`.github/workflows/ci.yml`).
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Estrutura
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```
+src/
+  lib/
+    planilha.ts   regras de negócio, sem React: leitura do Excel, cargas, agregação,
+                  alertas, comparativo e validação do arquivo
+    tipos.ts
+  App.tsx         telas e estado
+  App.css         estilos
 ```
