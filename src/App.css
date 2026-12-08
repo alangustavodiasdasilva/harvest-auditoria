@@ -871,3 +871,68 @@ th[aria-sort="ascending"] .th-ordenar, th[aria-sort="descending"] .th-ordenar { 
 .inline-mini-table .link-celula { max-width: 20ch; }
 .inline-mini-table { min-width: 860px; }
 .inline-mini-table .link-celula:has(.cnpj-suffix) { max-width: 30ch; }
+
+/* =====================================================================
+   Sem rolagem para o lado: as tabelas se ajustam à largura disponível.
+   A coluna de nome encolhe e corta com reticências; as outras ficam do
+   tamanho do conteúdo. No celular, cada linha vira um bloco.
+   ===================================================================== */
+.modal-content { max-width: min(1280px, 94vw); }
+.modal-body { overflow: hidden; }
+.modal-body .table-wrapper { flex: 1; min-height: 0; margin-top: 0; overflow-x: hidden; overflow-y: auto; }
+.modal-body .loads-table, .inline-mini-table, .lista-entidades .loads-table { min-width: 0; }
+.table-wrapper:has(.inline-mini-table), .lista-entidades { overflow-x: hidden; }
+.tabela-extrato th, .tabela-extrato td { padding-left: 0.75rem; padding-right: 0.75rem; }
+/* célula elástica: ocupa o que sobrar e nunca empurra a tabela para fora */
+.tabela-extrato td:nth-child(2), .lista-entidades td:first-child { width: 100%; max-width: 0; }
+.inline-mini-table td:nth-child(2), .inline-mini-table td:nth-child(3) { width: 50%; max-width: 0; }
+.tabela-extrato .link-celula, .inline-mini-table .link-celula, .inline-mini-table .link-celula:has(.cnpj-suffix), .lista-entidades .link-celula { max-width: 100%; }
+.inline-mini-table .doc-sob-nome { overflow: hidden; text-overflow: ellipsis; }
+.auditor-cell { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 11ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.peso-cell small { margin-left: 0.15rem; }
+
+/* nome de filial muito longo não pode alargar o seletor além da tela */
+.filter-group { min-width: 0; max-width: 100%; }
+.filter-select { min-width: 0; max-width: min(100%, 22rem); text-overflow: ellipsis; }
+
+@media (max-width: 900px) {
+  .modal-body { overflow-y: auto; }
+  .modal-body .table-wrapper { flex: none; overflow: visible; background: none; border: 0; }
+  .tabela-extrato thead, .inline-mini-table thead, .lista-entidades thead { display: none; }
+  .tabela-extrato, .tabela-extrato tbody, .tabela-extrato tfoot, .inline-mini-table, .inline-mini-table tbody, .lista-entidades .loads-table, .lista-entidades tbody { display: block; width: 100%; }
+  .tabela-extrato tr, .inline-mini-table tr, .lista-entidades tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.35rem 0.8rem; align-items: center; padding: 0.8rem; margin-bottom: 0.6rem; border: 1px solid var(--fio); border-radius: var(--r-bloco); background: rgba(0, 0, 0, 0.2); }
+  .tabela-extrato td, .inline-mini-table td, .lista-entidades td { display: block; padding: 0 !important; border: 0 !important; width: auto !important; max-width: none !important; min-width: 0; white-space: normal; }
+  .tabela-extrato td.align-right, .inline-mini-table td.align-right { text-align: right; }
+  /* extrato: nome + peso / data + resultado / romaneio + acompanhamento / auditor */
+  .tabela-extrato tbody td:nth-child(2) { grid-area: 1 / 1; } .tabela-extrato tbody td:nth-child(7) { grid-area: 1 / 2; }
+  .tabela-extrato tbody td:nth-child(1) { grid-area: 2 / 1; } .tabela-extrato tbody td:nth-child(3) { grid-area: 2 / 2; justify-self: end; }
+  .tabela-extrato tbody td:nth-child(6) { grid-area: 3 / 1; } .tabela-extrato tbody td:nth-child(4) { grid-area: 3 / 2; justify-self: end; }
+  .tabela-extrato tbody td:nth-child(5) { grid-area: 4 / 1 / 5 / 3; }
+  .tabela-extrato .datetime-cell, .inline-mini-table .datetime-cell { flex-direction: row; gap: 0.6rem; align-items: center; }
+  .tabela-extrato .plate-cell, .inline-mini-table .plate-cell { flex-direction: row; align-items: center; gap: 0.5rem; }
+  .tabela-extrato tfoot tr { background: var(--solido); position: sticky; bottom: 0; margin-bottom: 0; }
+  .tabela-extrato tfoot td { position: static; background: none; }
+  .tabela-extrato td.tabela-vazia { grid-column: 1 / -1; }
+  /* alertas e achados: produtor + peso / filial + resultado / data + acompanhamento / romaneio + auditado */
+  .inline-mini-table td:nth-child(2) { grid-area: 1 / 1; } .inline-mini-table td:nth-child(7) { grid-area: 1 / 2; }
+  .inline-mini-table td:nth-child(3) { grid-area: 2 / 1; } .inline-mini-table td:nth-child(4) { grid-area: 2 / 2; justify-self: end; }
+  .inline-mini-table td:nth-child(1) { grid-area: 3 / 1; } .inline-mini-table td:nth-child(5) { grid-area: 3 / 2; justify-self: end; }
+  .inline-mini-table td:nth-child(6) { grid-area: 4 / 1; } .inline-mini-table td:nth-child(8) { grid-area: 4 / 2; }
+  .inline-mini-table td:nth-child(8)::before { content: 'auditado '; font-size: 0.7rem; color: var(--fraco); font-weight: 400; }
+  .table-wrapper:has(.inline-mini-table) { overflow: visible; background: none; border: 0; }
+  /* lista de filiais / produtores: nome em cima, números com rótulo embaixo */
+  .lista-entidades { background: none; border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; overflow: visible; }
+  .lista-entidades tr { grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--vidro); }
+  .lista-entidades td:first-child { grid-column: 1 / -1; }
+  .lista-entidades td.align-right { text-align: left; font-size: 0.95rem; }
+  .lista-entidades td:nth-child(n+2)::before { display: block; font-size: 0.66rem; color: var(--fraco); }
+  .lista-entidades td:nth-child(2)::before { content: 'cargas'; } .lista-entidades td:nth-child(3)::before { content: 'entregue'; }
+  .lista-entidades td:nth-child(4)::before { content: 'testadas'; } .lista-entidades td:nth-child(5)::before { content: 'positivas'; }
+  .lista-entidades td:nth-child(6)::before { content: 'negativas'; } .lista-entidades td:nth-child(7)::before { content: 'declaradas'; }
+  .lista-entidades td:nth-child(8) { grid-column: 1 / -1; } .lista-entidades td:nth-child(8)::before { content: 'divergência'; }
+  .lista-entidades td.tabela-vazia { grid-column: 1 / -1; }
+}
+/* a coluna de peso precisa caber o total do rodapé, que é maior que o de uma carga */
+.tabela-extrato th:last-child, .tabela-extrato td:last-child { min-width: 8.5rem; }
+@media (max-width: 900px) { .tabela-extrato td:last-child { min-width: 0; } }
+@media (max-width: 640px) { .filter-select { max-width: 100%; } }
