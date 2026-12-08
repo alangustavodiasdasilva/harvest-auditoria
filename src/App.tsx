@@ -1,7 +1,11 @@
-import { useState, type DragEvent } from 'react';
+import { useMemo, useState, type DragEvent } from 'react';
 
-import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, Users, X, Calendar, Clock, ClipboardType, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search } from 'lucide-react';
+import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, ClipboardType, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw } from 'lucide-react';
 import './App.css';
+import { Composicao } from './Graficos';
+import { Resumo } from './Resumo';
+import { Agente } from './Agente';
+import { verificarCargas } from './lib/agente';
 import type { Alerta, Carga, Entidade, ResultadoComparativo } from './lib/tipos';
 import { analisarLinhas, compararAcumulado, lerLinhas, validarPlanilhaCargas } from './lib/planilha';
 
@@ -23,11 +27,13 @@ const [arrastando, setArrastando] = useState(false);
 const [searchTerm, setSearchTerm] = useState('');
 const [sortBy, setSortBy] = useState('padrao');
 
-const [activeTab, setActiveTab] = useState<'produtor' | 'filial' | 'auditoria' | 'comparativo'>('filial');
+const [activeTab, setActiveTab] = useState<'produtor' | 'filial' | 'auditoria' | 'comparativo' | 'agente'>('filial');
+const [arquivo, setArquivo] = useState('');
 const [selectedEntity, setSelectedEntity] = useState<EntityData | null>(null);
 
 // Estados para o Comparativo
 const [allCargas, setAllCargas] = useState<CargaDetalhe[]>([]);
+const relatorio = useMemo(() => verificarCargas(allCargas, alertasCriticos), [allCargas, alertasCriticos]);
 const [comparativoResult, setComparativoResult] = useState<ResultadoComparativo[]>([]);
 const [selectedFilialForComp, setSelectedFilialForComp] = useState<string>('');
 const [loadingComp, setLoadingComp] = useState(false);
@@ -85,6 +91,7 @@ const processarArquivo = async (file: File) => {
     setDataFiliais(analise.filiais);
     setAllCargas(analise.cargas);
     setAlertasCriticos(analise.alertas);
+    setArquivo(file.name);
     setComparativoResult([]);
     setSelectedFilialForComp('');
     setActiveTab('filial');
@@ -173,6 +180,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
     pesoAuditado: acc.pesoAuditado + curr.pesoAuditadoTotal,
   }), { cargas: 0, peso: 0, declaradas: 0, positivas: 0, negativas: 0, participantes: 0, outros: 0, pesoAuditado: 0 });
 
+  const temDados = dataProdutores.length > 0 || dataFiliais.length > 0;
   const renderMiniTable = (cargas: CargaDetalhe[]) => (
     <div className="table-wrapper" >
       <table className="loads-table inline-mini-table">
@@ -241,10 +249,26 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
 
   return (
     <div className="container">
-      <header className="header">
-        <div className="gradient-badge">Painel de Segurança e Qualidade</div>
-        <h1>Análise Integrada de Cargas</h1>
-        <p>Visão de segurança corporativa cruzando dados em tempo real para detectar quebras operacionais.</p>
+      <header className={`header ${temDados ? 'compacto' : ''}`}>
+        <div className="marca">
+          <span className="marca-icone" aria-hidden="true">
+            <svg viewBox="0 0 30 30" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M15 26V6M15 11l-5-4M15 11l5-4M15 16l-5-4M15 16l5-4M15 21l-5-4M15 21l5-4" /></svg>
+          </span>
+          <span className="marca-nome">Harvest<i>.</i></span>
+        </div>
+        {temDados ? (
+          <div className="barra-arquivo">
+            <span className="etiqueta arquivo" title={arquivo}><FileSpreadsheet size={14} /> <span>{arquivo}</span></span>
+            <span className="etiqueta lgpd" title="A planilha é lida neste navegador. Nada é enviado nem salvo."><Lock size={13} /> <span>Dados só neste navegador</span></span>
+            <button className="btn-outline" onClick={reiniciar}><RefreshCw size={15} /> Subir outra</button>
+          </div>
+        ) : (
+          <>
+            <div className="gradient-badge">Painel de Segurança e Qualidade</div>
+            <h1>Análise Integrada <em>de Cargas</em></h1>
+            <p>Importe a planilha de acompanhamento e veja filiais, produtores, divergências de testagem e as falhas que o agente verificador encontrar.</p>
+          </>
+        )}
       </header>
 
       {(!dataProdutores.length && !dataFiliais.length) && (
@@ -260,50 +284,48 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
             <input type="file" accept=".xlsx, .xls" onChange={handleFileUpload} disabled={loading} className="hidden-input" />
           </label>
           {error && <div className="error-msg"><AlertCircle size={20} /> {error}</div>}
+          <ul className="inicio-pontos">
+            <li><Lock size={16} /> <span><b>Privado</b>A planilha é lida neste navegador. Nada é enviado nem salvo.</span></li>
+            <li><Sparkles size={16} /> <span><b>Agente verificador</b>Confere romaneios repetidos, pesos, placas, datas e documentos.</span></li>
+            <li><ArrowLeftRight size={16} /> <span><b>Comparativo</b>Bate a auditoria com o acumulado, romaneio por romaneio.</span></li>
+          </ul>
         </div>
       )}
 
       {(dataProdutores.length > 0 || dataFiliais.length > 0) && (
         <div className="dashboard">
 
-          <div className="tabs-container">
-            <button
-              className={`tab-btn ${activeTab === 'filial' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('filial'); setSearchTerm(''); }}
-            >
-              <Building2 size={18} /> Visão Filiais
+          <nav className="tabs-container" aria-label="Seções">
+            <button className={`tab-btn ${activeTab === 'filial' ? 'active' : ''}`} title="Visão Filiais" onClick={() => { setActiveTab('filial'); setSearchTerm(''); }}>
+              <Building2 size={19} /> <span className="rot-longo">Visão Filiais</span><span className="rot-curto">Filiais</span>
             </button>
-            <button
-              className={`tab-btn ${activeTab === 'produtor' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('produtor'); setSearchTerm(''); }}
-            >
-              <User size={18} /> Visão Produtores
+            <button className={`tab-btn ${activeTab === 'produtor' ? 'active' : ''}`} title="Visão Produtores" onClick={() => { setActiveTab('produtor'); setSearchTerm(''); }}>
+              <User size={19} /> <span className="rot-longo">Visão Produtores</span><span className="rot-curto">Produtores</span>
             </button>
-            <button
-              className={`tab-btn crit-btn ${activeTab === 'auditoria' ? 'active-crt' : ''}`}
-              onClick={() => { setActiveTab('auditoria'); setSearchTerm(''); }}
-            >
-              <ShieldAlert size={18} className={alertasCriticos.length > 0 ? "pulse-icon" : ""} />
-              Auditoria de Divergências
+            <button className={`tab-btn crit-btn ${activeTab === 'auditoria' ? 'active-crt' : ''} ${alertasCriticos.length > 0 ? 'tem-aviso' : ''}`} title="Auditoria de Divergências" onClick={() => { setActiveTab('auditoria'); setSearchTerm(''); }}>
+              <ShieldAlert size={19} className={alertasCriticos.length > 0 ? "pulse-icon" : ""} />
+              <span className="rot-longo">Auditoria de Divergências</span><span className="rot-curto">Auditoria</span>
               {alertasCriticos.length > 0 && <span className="crit-badge">{alertasCriticos.length}</span>}
             </button>
-            <button
-              className={`tab-btn ${activeTab === 'comparativo' ? 'active' : ''}`}
-              onClick={() => { setActiveTab('comparativo'); setSearchTerm(''); }}
-            >
-              <ArrowLeftRight size={18} />
-              Comparativo Acumulado
+            <button className={`tab-btn ${activeTab === 'comparativo' ? 'active' : ''}`} title="Comparativo Acumulado" onClick={() => { setActiveTab('comparativo'); setSearchTerm(''); }}>
+              <ArrowLeftRight size={19} /> <span className="rot-longo">Comparativo Acumulado</span><span className="rot-curto">Comparativo</span>
             </button>
-          </div>
+            <button className={`tab-btn ${activeTab === 'agente' ? 'active' : ''} ${relatorio.achados.length > 0 ? 'tem-aviso' : ''}`} title="Agente Verificador" onClick={() => { setActiveTab('agente'); setSearchTerm(''); }}>
+              <Sparkles size={19} /> <span className="rot-longo">Agente Verificador</span><span className="rot-curto">Agente</span>
+              {relatorio.achados.length > 0 && <span className="crit-badge">{relatorio.achados.length}</span>}
+            </button>
+          </nav>
 
-          <div className="dashboard-header glass-panel">
+          {(activeTab === 'produtor' || activeTab === 'filial') && (
+            <Resumo cargas={allCargas} filiais={dataFiliais} produtores={dataProdutores} relatorio={relatorio} onAbrirAgente={() => setActiveTab('agente')} />
+          )}
+          {activeTab === 'agente' && <Agente relatorio={relatorio} tabela={renderMiniTable} />}
+
+          {activeTab !== 'agente' && <div className="dashboard-header glass-panel">
             {activeTab === 'auditoria' && (
               <div className="auditoria-header">
                 <h2>Painel de Auditoria Investigativa</h2>
                 <p>Aqui o algoritmo cruza quebras de rotina, rastreio de placas e furos de documentos em um espaço contínuo para apontar desvios operacionais ou divergências de testagem.</p>
-                <button className="btn-outline crt-reset" onClick={reiniciar}>
-                  Analisar Outra Planilha
-                </button>
               </div>
             )}
 
@@ -318,50 +340,6 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
 
             {(activeTab === 'produtor' || activeTab === 'filial') && (
               <>
-                <div className="summary-stats">
-                  <div className="stat-item">
-                    <Truck className="stat-icon text-blue" />
-                    <div className="stat-info">
-                      <span className="stat-label">Cargas</span>
-                      <span className="stat-value">{formatNumber(globalTotais.cargas)}</span>
-                    </div>
-                  </div>
-                  <div className="stat-item">
-                    <Scale className="stat-icon text-purple" />
-                    <div className="stat-info">
-                      <span className="stat-label">Volume (KG)</span>
-                      <span className="stat-value">{formatNumber(globalTotais.peso)} <small>kg</small></span>
-                    </div>
-                  </div>
-                  <div className="stat-item">
-                    <FileSpreadsheet className="stat-icon text-gray" />
-                    <div className="stat-info">
-                      <span className="stat-label">Declaradas</span>
-                      <span className="stat-value">{formatNumber(globalTotais.declaradas)}</span>
-                    </div>
-                  </div>
-                  <div className="stat-item">
-                    <Users className="stat-icon text-cyan" />
-                    <div className="stat-info">
-                      <span className="stat-label">Participantes</span>
-                      <span className="stat-value">{formatNumber(globalTotais.participantes)}</span>
-                    </div>
-                  </div>
-                  <div className="stat-item">
-                    <AlertTriangle className="stat-icon text-red" />
-                    <div className="stat-info">
-                      <span className="stat-label">Negativas</span>
-                      <span className="stat-value text-red">{formatNumber(globalTotais.negativas)}</span>
-                    </div>
-                  </div>
-                  <div className="stat-item">
-                    <CheckCircle className="stat-icon text-green" />
-                    <div className="stat-info">
-                      <span className="stat-label">Positivas</span>
-                      <span className="stat-value text-green">{formatNumber(globalTotais.positivas)}</span>
-                    </div>
-                  </div>
-                </div>
                 <div className="toolbar">
                   <div className="search-bar">
                     {activeTab === 'produtor' ? <User size={18} className="search-icon" /> : <Building2 size={18} className="search-icon" />}
@@ -388,14 +366,11 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                         Limpar
                       </button>
                     )}
-                    <button className="btn-outline" onClick={reiniciar}>
-                      Subir Outra
-                    </button>
                   </div>
                 </div>
               </>
             )}
-          </div>
+          </div>}
 
           {(activeTab === 'produtor' || activeTab === 'filial') && (
             <div className="cards-grid">
@@ -411,6 +386,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                   >
                     <div className="card-header">
                       <div className="produtor-info">
+                        {entity.testadasNegativas > 0 && <span className={`etiqueta estado ${hasAlert && activeTab === 'produtor' ? 'sev-critica' : 'sev-media'}`}>{entity.testadasNegativas} neg.</span>}
                         <div className="avatar">
                           {activeTab === 'produtor' ? <User size={20} /> : <Building2 size={20} />}
                         </div>
@@ -479,6 +455,12 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                           <strong>Horário de Pico:</strong> {entity.horarioPico}
                         </div>
                       )}
+
+                      <Composicao fatias={[
+                        { rotulo: 'Positivas', valor: entity.pesoPositivas, cor: 'var(--lima)' },
+                        { rotulo: 'Declaradas', valor: entity.pesoDeclaradas, cor: 'rgba(238, 244, 234, 0.7)' },
+                        { rotulo: 'Negativas', valor: entity.pesoNegativas, cor: 'var(--perigo)' },
+                      ]} />
 
                       <div className="results-breakdown dynamic-grid">
                         <div className="result-pill gray">
@@ -571,7 +553,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                     <button
                       onClick={handleDownloadModel}
                       className="btn-download-model"
-                      style={{ marginTop: '5px', cursor: 'pointer', border: '1px solid #3b82f6' }}
+                      
                     >
                       <FileSpreadsheet size={16} /> Baixar Modelo Corporativo (.xlsx)
                     </button>
@@ -860,7 +842,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                               title={`Ver extrato completo do produtor: ${carga.produtor}`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const prodReferencia = dataProdutores.find(p => p.nome === carga.produtor);
+                                const prodReferencia = dataProdutores.find(p => p.detalhesCargas.includes(carga));
                                 if (prodReferencia) {
                                   setActiveTab('produtor');
                                   setSelectedEntity(prodReferencia);
