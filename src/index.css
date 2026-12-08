@@ -480,6 +480,8 @@ td.dir .par-b { justify-content: flex-end; }
 .pop-sub { color: var(--fraco); font-size: 12px; }
 .pop-grade { display: grid; grid-template-columns: auto auto; gap: 2px 14px; margin-top: 8px; font-size: 12.5px; }
 .pop-grade span { color: var(--fraco); }
+.destaque-cartao { border-color: #ecd9ae; background: #fffdf6; }
+.destaque-cartao .acoes-cab { margin: 12px 0; }
 .passo-a-passo h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; margin-bottom: 10px; }
 .passo-a-passo ol { list-style: decimal; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; color: var(--suave); }
 .lista-lateral { display: flex; flex-direction: column; max-height: calc(100vh - 220px); }

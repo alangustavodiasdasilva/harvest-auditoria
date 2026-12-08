@@ -227,10 +227,37 @@ function ehZip(b: Uint8Array): boolean {
 /** Mensagem para o KML exportado com "Manter os dados atualizados com o link de rede", que não traz os pontos. */
 export const ERRO_LINK_DE_REDE = 'Este arquivo só tem um link para o mapa online, sem os pontos. No My Maps, exporte de novo para KML/KMZ com "Mapa inteiro" e DESMARQUE a opção "Manter os dados atualizados com o link de rede".';
 
-/** Lê o KML e, se ele não tiver pontos mas tiver um NetworkLink, explica como exportar de novo. */
+/** Erro do KML que só aponta para o mapa online. `link` é o endereço do mapa completo, quando reconhecido. */
+export class ErroLinkDeRede extends Error {
+  link: string | null;
+  constructor(link: string | null) {
+    super(ERRO_LINK_DE_REDE);
+    this.name = 'ErroLinkDeRede';
+    this.link = link;
+  }
+}
+
+/**
+ * Extrai do NetworkLink o endereço de download do mapa completo. Só aceita links do Google My Maps
+ * e sempre devolve a forma padrão (https://www.google.com/maps/d/kml?forcekml=1&mid=…).
+ */
+export function linkDoMapaCompleto(xml: string): string | null {
+  const m = xml.match(/<(?:\w+:)?href>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/i);
+  if (!m) return null;
+  try {
+    const u = new URL(decodificarEntidades(m[1]));
+    const mid = u.searchParams.get('mid');
+    if (u.protocol !== 'https:' || !/(^|\.)google\.com$/.test(u.hostname) || !u.pathname.includes('/maps/d/') || !mid || !/^[\w-]+$/.test(mid)) return null;
+    return `https://www.google.com/maps/d/kml?forcekml=1&mid=${mid}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Lê o KML e, se ele não tiver pontos mas tiver um NetworkLink, avisa com o link do mapa completo. */
 function lerKmlComDiagnostico(xml: string): PontoKml[] {
   const pontos = lerKml(xml);
-  if (!pontos.length && /<(?:\w+:)?NetworkLink[\s>]/i.test(xml)) throw new Error(ERRO_LINK_DE_REDE);
+  if (!pontos.length && /<(?:\w+:)?NetworkLink[\s>]/i.test(xml)) throw new ErroLinkDeRede(linkDoMapaCompleto(xml));
   return pontos;
 }
 
@@ -251,5 +278,20 @@ export function lerBytesMapa(bytes: Uint8Array): PontoKml[] {
 /** Lê um arquivo .kml ou .kmz escolhido pelo usuário. */
 export async function lerArquivoMapa(arquivo: File): Promise<PontoKml[]> {
   const buf = await arquivo.arrayBuffer();
-  return lerBytesMapa(new Uint8Array(buf));
+  try {
+    return lerBytesMapa(new Uint8Array(buf));
+  } catch (err) {
+    // arquivo só com link de rede: tenta buscar o mapa completo direto do Google.
+    // O Google costuma bloquear essa leitura por outro site; nesse caso a tela oferece o download manual.
+    if (!(err instanceof ErroLinkDeRede) || !err.link) throw err;
+    try {
+      const r = await fetch(err.link);
+      if (!r.ok) throw err;
+      const pontos = lerBytesMapa(new Uint8Array(await r.arrayBuffer()));
+      if (!pontos.length) throw err;
+      return pontos;
+    } catch {
+      throw err;
+    }
+  }
 }

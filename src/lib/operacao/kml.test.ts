@@ -115,3 +115,24 @@ describe('KML exportado com link de rede', () => {
     expect(() => lerBytesMapa(new TextEncoder().encode(xml))).toThrow(ERRO_LINK_DE_REDE);
   });
 });
+
+describe('link do mapa completo', () => {
+  it('extrai e normaliza o link do NetworkLink, e leva no erro', async () => {
+    const { linkDoMapaCompleto, lerBytesMapa, ErroLinkDeRede } = await import('./kml');
+    const xml = '<kml><Document><NetworkLink><Link><href><![CDATA[https://www.google.com/maps/d/u/0/kml?forcekml=1&mid=1u6Y-zfg_As6]]></href></Link></NetworkLink></Document></kml>';
+    expect(linkDoMapaCompleto(xml)).toBe('https://www.google.com/maps/d/kml?forcekml=1&mid=1u6Y-zfg_As6');
+    try { lerBytesMapa(new TextEncoder().encode(xml)); expect.unreachable(); } catch (e) {
+      expect(e).toBeInstanceOf(ErroLinkDeRede);
+      expect((e as InstanceType<typeof ErroLinkDeRede>).link).toContain('mid=1u6Y-zfg_As6');
+    }
+  });
+  it('só aceita links https do Google My Maps', async () => {
+    const { linkDoMapaCompleto } = await import('./kml');
+    const com = (h: string) => `<kml><NetworkLink><Link><href>${h}</href></Link></NetworkLink></kml>`;
+    expect(linkDoMapaCompleto(com('https://exemplo.com/maps/d/kml?mid=abc'))).toBeNull();
+    expect(linkDoMapaCompleto(com('http://www.google.com/maps/d/kml?mid=abc'))).toBeNull();
+    expect(linkDoMapaCompleto(com('https://www.google.com/maps/d/kml?mid=a%22b'))).toBeNull();
+    expect(linkDoMapaCompleto(com('https://www.google.com/maps/d/kml?forcekml=1&amp;mid=abc'))).toBe('https://www.google.com/maps/d/kml?forcekml=1&mid=abc');
+    expect(linkDoMapaCompleto('<kml></kml>')).toBeNull();
+  });
+});
