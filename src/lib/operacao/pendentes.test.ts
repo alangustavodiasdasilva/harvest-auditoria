@@ -82,3 +82,35 @@ describe('limpeza ao excluir ou mover', () => {
     expect(e.escalas.B.turnos.map(t => t.id)).toEqual(['t1']);
   });
 });
+
+describe('nomes de camada do My Maps', () => {
+  it('tira a anotação "(N unidades …)" do fim', async () => {
+    const { limparNomeCamada } = await import('./pendentes');
+    expect(limparNomeCamada('Nova Prata (20 unidades )')).toBe('Nova Prata');
+    expect(limparNomeCamada('Vacaria (17 unidades - 6268h)')).toBe('Vacaria');
+    expect(limparNomeCamada('Capão Bonito do Sul (7 unidades)')).toBe('Capão Bonito do Sul');
+    expect(limparNomeCamada('Casca (1 unidade)')).toBe('Casca');
+    expect(limparNomeCamada('São João (da Urtiga)')).toBe('São João (da Urtiga)');
+    expect(limparNomeCamada('Geral')).toBe('Geral');
+  });
+  it('junta o distrito da camada com o distrito de mesmo nome, sem perder nada', async () => {
+    const { normalizarDistritos } = await import('./pendentes');
+    const e: EstadoOperacao = {
+      ...ESTADO_INICIAL,
+      distritoAtual: 'Nova Prata (20 unidades )',
+      distritosExtras: ['Nova Prata'],
+      unidades: [
+        { id: 'u1', nome: 'U1', distrito: 'Nova Prata (20 unidades )', apelidos: [] },
+        { id: 'u2', nome: 'U2', distrito: 'Vacaria (17 unidades - 6268h)', apelidos: [] },
+      ],
+      auditores: [{ id: 'a', nome: 'A', papel: 'motorista', distrito: 'Nova Prata', ativo: true }],
+      escalas: { 'Nova Prata': { distrito: 'Nova Prata', semana: 's', folgas: [], turnos: [{ id: 't', dia: 1, auditorId: 'a', unidadeId: 'u1', horas: 8, entrada: 420, saida: 1020 }] } },
+    };
+    const n = normalizarDistritos(e);
+    expect(n.unidades.map(u => u.distrito)).toEqual(['Nova Prata', 'Vacaria']);
+    expect(n.auditores[0].distrito).toBe('Nova Prata');
+    expect(n.escalas['Nova Prata'].turnos).toHaveLength(1);
+    expect(n.distritoAtual).toBe('Nova Prata');
+    expect(normalizarDistritos(n)).toEqual(n);
+  });
+});

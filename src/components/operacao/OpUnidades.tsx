@@ -7,7 +7,7 @@ import { ErroLinkDeRede, lerArquivoMapa } from '../../lib/operacao/kml';
 import { acharUnidadeExata, idUnidade, montarUnidades, sufixoCnpj } from '../../lib/operacao/unidades';
 import { baixarModelo, lerPlanilhaUnidades, lerPrimeiraAba } from '../../lib/operacao/modelos';
 import { centro, localizarCidade, localizarCidades } from '../../lib/operacao/estado';
-import { canonDistrito, contarTurnos, removerUnidade } from '../../lib/operacao/pendentes';
+import { canonDistrito, contarTurnos, limparNomeCamada, removerUnidade } from '../../lib/operacao/pendentes';
 import { MapaOperacao } from './MapaOperacao';
 import { SeletorDistrito } from './SeletorDistrito';
 import { num } from '../../lib/formato';
@@ -57,7 +57,8 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
       const montadas = montarUnidades({ pontos, rotulosEscala: [], filiais, existentes: estado.unidades });
       const semLocal = montadas.semLocal;
       // camadas do mapa que só diferem por maiúsculas de um distrito existente caem nele
-      const unidades = montadas.unidades.map(u => ({ ...u, distrito: canonDistrito(u.distrito, distritos) }));
+      // "Nova Prata (20 unidades )" vira o distrito "Nova Prata"
+      const unidades = montadas.unidades.map(u => ({ ...u, distrito: canonDistrito(limparNomeCamada(u.distrito), distritos) }));
       atualizar(e => ({ ...e, unidades, distritoAtual: e.distritoAtual || unidades[0]?.distrito || '' }));
       const ds = new Set(unidades.map(u => u.distrito)).size;
       setAviso(`${pontos.length} pontos importados em ${ds} distrito(s).${semLocal.length ? ` ${semLocal.length} unidade(s) ainda sem localização.` : ''}`);
