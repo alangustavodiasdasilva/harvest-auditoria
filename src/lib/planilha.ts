@@ -349,7 +349,9 @@ export function detectarAlertas(produtores: Entidade[]): Alerta[] {
       p.declaradas && plural(p.declaradas, 'declarada', 'declaradas'),
     ].filter(Boolean).join(' e ');
 
-    const doc = envolvidas[0]?.cnpj ? `***${envolvidas[0].cnpj.slice(-4)}` : '';
+    // só mostra o final quando há mesmo um número (a célula pode vir com "Não informado")
+    const bruto = envolvidas.find(c => c.cnpj.replace(/\D/g, '').length >= 4)?.cnpj ?? '';
+    const doc = bruto ? `***${bruto.slice(-4)}` : '';
     alertas.push({
       tipo: 'TESTAGEM_CONTRADITORIA',
       nivel: 'CRITICO',

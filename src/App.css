@@ -569,9 +569,7 @@ option { background: var(--solido); color: var(--texto); }
    ===================================================================== */
 @media (min-width: 1700px) {
   .cards-grid { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 1.2rem; }
-  .alertas-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .modal-content { max-width: min(1500px, 92vw); }
-  .achados { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 @media (min-width: 2300px) { .cards-grid { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); } }
 
@@ -689,3 +687,14 @@ option { background: var(--solido); color: var(--texto); }
   .filter-group .botao-baixar { justify-content: center; }
 }
 @media print { .botao-baixar, .botao-tema, .botao-relatorio, .botao-seta { display: none !important; } }
+
+/* ---------- células clicáveis das tabelas (abrem o extrato) ---------- */
+.link-celula { display: inline-flex; align-items: center; gap: 0.35rem; max-width: min(34ch, 100%); padding: 0.2rem 0.5rem; margin: -0.2rem -0.5rem; border: 0; border-radius: 0.6rem; background: transparent; color: var(--texto); font-size: inherit; font-weight: 500; text-align: left; cursor: pointer; transition: background-color .15s, color .15s; }
+.link-celula > span:not(.cnpj-suffix) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.link-celula svg, .link-celula .cnpj-suffix { flex: none; }
+.link-celula:hover { background: var(--lima-suave); color: var(--lima); }
+.loads-table td { white-space: nowrap; }
+.inline-mini-table { min-width: 820px; }
+.al-header { flex-wrap: wrap; }
+.al-header h3 { flex: 1 1 18rem; }
+@media (max-width: 640px) { .al-header .botao-baixar { flex: 1; justify-content: center; } }

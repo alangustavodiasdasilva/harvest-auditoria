@@ -66,9 +66,9 @@ const renderFilialNameWithCnpj = (unidade: string) => {
   const cnpj = parts[1] ? parts[1].replace(')', '') : '';
   if (cnpj.length >= 5) {
     const suffix = cnpj.slice(-5);
-    return <><MapPin size={14} /> {nome} <span className="cnpj-suffix">{suffix}</span></>;
+    return <><MapPin size={14} /> <span>{nome}</span> <span className="cnpj-suffix">{suffix}</span></>;
   }
-  return <><MapPin size={14} /> {nome}</>;
+  return <><MapPin size={14} /> <span>{nome}</span></>;
 };
 
 
@@ -196,6 +196,16 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
   }), { cargas: 0, peso: 0, declaradas: 0, positivas: 0, negativas: 0, participantes: 0, outros: 0, pesoAuditado: 0 });
 
   const temDados = dataProdutores.length > 0 || dataFiliais.length > 0;
+  /** Abre o extrato do produtor ou da filial de uma carga, sem sair da tela atual. */
+  const abrirProdutor = (carga: CargaDetalhe) => {
+    const p = dataProdutores.find(x => x.detalhesCargas.includes(carga));
+    if (p) setSelectedEntity(p);
+  };
+  const abrirFilial = (carga: CargaDetalhe) => {
+    const f = dataFiliais.find(x => x.detalhesCargas.includes(carga));
+    if (f) setSelectedEntity(f);
+  };
+
   const renderMiniTable = (cargas: CargaDetalhe[]) => (
     <div className="table-wrapper" >
       <table className="loads-table inline-mini-table">
@@ -219,14 +229,14 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                 </div>
               </td>
               <td>
-                <div className="unit-cell text-purple" title={carga.produtor}>
-                  <User size={14} /> {carga.produtor.substring(0, 25)}{carga.produtor.length > 25 ? '...' : ''}
-                </div>
+                <button className="link-celula" title={`Abrir o extrato de ${carga.produtor}`} onClick={() => abrirProdutor(carga)}>
+                  <User size={14} /> <span>{carga.produtor}</span>
+                </button>
               </td>
               <td>
-                <div className="unit-cell" title={carga.unidade}>
+                <button className="link-celula" title={`Abrir o extrato de ${carga.unidade}`} onClick={() => abrirFilial(carga)}>
                   {renderFilialNameWithCnpj(carga.unidade)}
-                </div>
+                </button>
               </td>
               <td>
                 <span className={`status-badge ${carga.resultadoTeste.toLowerCase().includes('positiva') ? 'bg-green' :
@@ -551,6 +561,11 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <div className="al-header">
                         {alerta.nivel === 'CRITICO' ? <ShieldAlert size={28} className="al-icon-red" /> : <AlertTriangle size={28} className="al-icon-orange" />}
                         <h3>{tituloAlerta(alerta)}</h3>
+                        {alerta.cargasEnvolvidas[0] && (
+                          <button className="btn-outline botao-baixar" onClick={() => abrirProdutor(alerta.cargasEnvolvidas[0])}>
+                            <User size={16} /> <span>Abrir produtor</span>
+                          </button>
+                        )}
                         <button className="botao-seta" title="Baixar as cargas deste alerta (.xlsx)" aria-label="Baixar as cargas deste alerta"
                           onClick={() => exportarCargasRel(alerta.cargasEnvolvidas, `alerta_${nomeSeguro(alerta.produtor)}.xlsx`, 'Cargas do alerta')}>
                           <Download size={17} />
