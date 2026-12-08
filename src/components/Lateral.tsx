@@ -1,8 +1,9 @@
-import { ArrowLeftRight, Building2, FileSpreadsheet, LayoutDashboard, Map, ShieldAlert, Upload, User } from 'lucide-react';
+import { ArrowLeftRight, Building2, CalendarRange, FileSpreadsheet, LayoutDashboard, Map, MapPinned, Route, ShieldAlert, Upload, User, Users } from 'lucide-react';
+import { Fragment } from 'react';
 import { IconeMarca } from './Marca';
 import { num } from '../lib/formato';
 
-export type Aba = 'geral' | 'filial' | 'produtor' | 'auditoria' | 'comparativo' | 'mapas';
+export type Aba = 'geral' | 'filial' | 'produtor' | 'auditoria' | 'comparativo' | 'op-unidades' | 'op-equipe' | 'op-escala' | 'op-rotas' | 'mapas';
 
 interface Props {
   aba: Aba;
@@ -14,12 +15,16 @@ interface Props {
 }
 
 const ITENS = [
-  { id: 'geral', rotulo: 'Visão geral', Icone: LayoutDashboard, dados: true },
+  { id: 'geral', rotulo: 'Visão geral', Icone: LayoutDashboard, dados: true, secao: 'Auditoria de cargas' },
   { id: 'filial', rotulo: 'Filiais', Icone: Building2, dados: true },
   { id: 'produtor', rotulo: 'Produtores', Icone: User, dados: true },
   { id: 'auditoria', rotulo: 'Divergências', Icone: ShieldAlert, dados: true },
   { id: 'comparativo', rotulo: 'Comparativo', Icone: ArrowLeftRight, dados: true },
-  { id: 'mapas', rotulo: 'Mapas', Icone: Map, dados: false },
+  { id: 'op-unidades', rotulo: 'Unidades e mapa', Icone: MapPinned, dados: false, secao: 'Operação' },
+  { id: 'op-equipe', rotulo: 'Equipe', Icone: Users, dados: false },
+  { id: 'op-escala', rotulo: 'Escala', Icone: CalendarRange, dados: false },
+  { id: 'op-rotas', rotulo: 'Rotas', Icone: Route, dados: false },
+  { id: 'mapas', rotulo: 'My Maps', Icone: Map, dados: false },
 ] as const;
 
 export function Lateral({ aba, onAba, carregado, contagens, arquivo, onNova }: Props) {
@@ -35,11 +40,13 @@ export function Lateral({ aba, onAba, carregado, contagens, arquivo, onNova }: P
       </div>
 
       <nav className="lateral-nav" aria-label="Seções">
-        {ITENS.map(({ id, rotulo, Icone, dados }) => {
+        {ITENS.map(item => {
+          const { id, rotulo, Icone, dados } = item;
           const bloqueado = dados && !carregado;
           return (
+            <Fragment key={id}>
+            {'secao' in item && <span className="nav-secao">{item.secao}</span>}
             <button
-              key={id}
               className="nav-item"
               aria-current={aba === id ? 'page' : undefined}
               disabled={bloqueado}
@@ -52,6 +59,7 @@ export function Lateral({ aba, onAba, carregado, contagens, arquivo, onNova }: P
                 <b className={`nav-n ${id === 'auditoria' && n[id]! > 0 ? 'alerta' : ''}`}>{num(n[id]!)}</b>
               )}
             </button>
+            </Fragment>
           );
         })}
       </nav>
@@ -67,7 +75,7 @@ export function Lateral({ aba, onAba, carregado, contagens, arquivo, onNova }: P
           </div>
         ) : null}
         <button className="botao secundario largo" onClick={onNova}>
-          <Upload size={16} strokeWidth={1.75} /> {arquivo ? 'Nova planilha' : 'Importar planilha'}
+          <Upload size={16} strokeWidth={1.75} /> {arquivo ? 'Nova planilha de cargas' : 'Importar planilha de cargas'}
         </button>
       </div>
     </aside>

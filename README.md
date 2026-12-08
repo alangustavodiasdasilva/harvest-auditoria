@@ -12,7 +12,18 @@ Painel web para auditar o relatório de acompanhamento de cargas. Tudo roda no n
 | **Filiais / Produtores** | Tabela com colunas ordenáveis (ou cartões) e extrato completo de cada um, com filtros e exportação |
 | **Divergências** | Produtores com carga **Negativa** misturada a **Positiva** ou **Declarada** (testagem contraditória) |
 | **Comparativo** | Batimento romaneio a romaneio (romaneio + placa) entre o auditado e a planilha do acumulado |
-| **Mapas** | Mapas do Google My Maps salvos pelo usuário e exibidos dentro do sistema |
+| **My Maps** | Mapas do Google My Maps salvos pelo usuário e exibidos dentro do sistema |
+
+### Operação (por distrito)
+
+| Tela | Para quê |
+|---|---|
+| **Unidades e mapa** | Mapa interativo (OpenStreetMap) com as unidades do distrito, coloridas pela % de negativas da auditoria de cargas. As unidades vêm do KML/KMZ exportado do Google My Maps: cada camada vira um distrito |
+| **Equipe** | Quem é motorista ou carona, cidade de saída (localizada no mapa) e lugares no carro |
+| **Escala** | Semana por pessoa com módulos de 8h (07–17), 4h manhã (08–12) e 4h noite (17–21). Importa a planilha de rotas (papel no nome: `NOME (MOTORISTA)` / `NOME (CARONA)`), edita na grade ou gera a partir da demanda de módulos por unidade e dia |
+| **Rotas** | Para cada dia: quem leva quem na ida, nas trocas de unidade no almoço e na volta, com horários, km e o desenho no mapa. Mostra quem ficou sem carona e por quê. Exporta para `.xlsx` |
+
+Os dados da operação ficam salvos no navegador (localStorage).
 
 - **Filtros globais** de período e filial valem para todas as telas de análise.
 - A última planilha fica **salva no navegador** (IndexedDB): recarregar a página não perde a análise.
@@ -40,6 +51,7 @@ src/
     mapas.ts      links do Google My Maps (conversão para incorporar) e armazenamento
     armazenamento.ts  última planilha salva no IndexedDB
     indicadores.ts / tipos.ts / formato.ts
+    operacao/     distritos, unidades (KML), equipe, escala e planejador de rotas de carona
   components/     interface (cartões, tabelas, extrato, comparativo…)
   App.tsx         estado e navegação
   index.css       sistema visual (tema claro)
