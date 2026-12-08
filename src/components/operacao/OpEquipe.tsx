@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Car, Crosshair, LocateFixed, Plus, Trash2, UserRound } from 'lucide-react';
 import type { Operacao } from '../../hooks/useOperacao';
 import type { Auditor, Papel, Ponto } from '../../lib/operacao/tipos';
-import { centro, localizarCidade, novoId } from '../../lib/operacao/estado';
+import { centro, idAuditor, localizarCidade } from '../../lib/operacao/estado';
 import { MapaOperacao } from './MapaOperacao';
 import { SeletorDistrito } from './SeletorDistrito';
 
@@ -29,7 +29,7 @@ export function OpEquipe({ op }: { op: Operacao }) {
     ev.preventDefault();
     const n = nome.trim().toUpperCase();
     if (!n || !distrito) return;
-    atualizar(e => ({ ...e, auditores: [...e.auditores, { id: novoId('aud'), nome: n, papel, distrito, ativo: true, lugares: papel === 'motorista' ? 4 : undefined }] }));
+    atualizar(e => ({ ...e, auditores: [...e.auditores, { id: idAuditor(n, e.auditores.map(a => a.id)), nome: n, papel, distrito, ativo: true, lugares: papel === 'motorista' ? 4 : undefined }] }));
     setNome('');
   };
 

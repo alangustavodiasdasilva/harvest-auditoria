@@ -1,5 +1,5 @@
 import type { Auditor, ConfigModulo, ConfigViagem, Demanda, Escala, Ponto, TipoModulo, Unidade } from './tipos';
-import { MODULOS_PADRAO, VIAGEM_PADRAO } from './config';
+import { MODULOS_PADRAO, VIAGEM_PADRAO, normalizarNome } from './config';
 
 /** Tudo o que a operação guarda neste navegador. */
 export interface EstadoOperacao {
@@ -50,6 +50,15 @@ export function listarDistritos(e: Pick<EstadoOperacao, 'unidades' | 'auditores'
   for (const u of e.unidades) if (u.distrito) s.add(u.distrito);
   for (const a of e.auditores) if (a.distrito) s.add(a.distrito);
   return [...s].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+/** Id estável para uma pessoa, derivado do nome (assim o plano de rotas não muda entre importações). */
+export function idAuditor(nome: string, usados: Iterable<string>): string {
+  const base = `aud-${normalizarNome(nome).toLowerCase().replace(/ +/g, '-') || 'sem-nome'}`;
+  const set = new Set(usados);
+  let id = base, n = 2;
+  while (set.has(id)) id = `${base}-${n++}`;
+  return id;
 }
 
 export const novoId = (prefixo: string) => `${prefixo}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;

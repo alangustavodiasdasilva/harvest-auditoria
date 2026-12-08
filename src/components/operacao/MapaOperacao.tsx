@@ -50,9 +50,9 @@ export function MapaOperacao({ unidades, auditores = [], itinerarios = [], perio
     camada.current = L.layerGroup().addTo(m);
     m.on('click', e => clique.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
     mapa.current = m;
-    const obs = new ResizeObserver(() => m.invalidateSize());
+    const obs = new ResizeObserver(() => { if (mapa.current) m.invalidateSize({ animate: false }); });
     obs.observe(div.current);
-    return () => { obs.disconnect(); m.remove(); mapa.current = null; };
+    return () => { obs.disconnect(); m.stop(); m.off(); m.remove(); mapa.current = null; camada.current = null; };
   }, []);
 
   useEffect(() => {
@@ -117,7 +117,7 @@ export function MapaOperacao({ unidades, auditores = [], itinerarios = [], perio
     const assinatura = `${unidades.map(u => u.id).join()}|${auditores.length}|${itinerarios.length}|${periodo}`;
     if (limites.length && assinatura !== enquadrado.current) {
       enquadrado.current = assinatura;
-      m.fitBounds(L.latLngBounds(limites), { padding: [40, 40], maxZoom: 12 });
+      m.fitBounds(L.latLngBounds(limites), { padding: [40, 40], maxZoom: 12, animate: false });
     }
   }, [unidades, auditores, itinerarios, periodo, indicadores]);
 
@@ -125,7 +125,7 @@ export function MapaOperacao({ unidades, auditores = [], itinerarios = [], perio
     const m = mapa.current;
     if (!m || !foco) return;
     const u = unidades.find(x => x.id === foco)?.local ?? auditores.find(x => x.id === foco)?.casa;
-    if (u) m.flyTo([u.lat, u.lng], Math.max(m.getZoom(), 11), { duration: .6 });
+    if (u) m.setView([u.lat, u.lng], Math.max(m.getZoom(), 11), { animate: false });
   }, [foco, unidades, auditores]);
 
   return <div ref={div} className="mapa-op" style={{ height: altura }} role="application" aria-label="Mapa da operação" />;

@@ -4,7 +4,7 @@ import type { Operacao } from '../../hooks/useOperacao';
 import type { Auditor, Demanda, Dia, Escala, TipoModulo, Turno, Unidade } from '../../lib/operacao/tipos';
 import { DIAS } from '../../lib/operacao/tipos';
 import { hhmm, normalizarNome } from '../../lib/operacao/config';
-import { novoId } from '../../lib/operacao/estado';
+import { idAuditor, novoId } from '../../lib/operacao/estado';
 import { lerEscalaPlanilha, type EscalaImportada } from '../../lib/operacao/importar';
 import { casarUnidade } from '../../lib/operacao/unidades';
 import { converterImportada, gerarEscala } from '../../lib/operacao/escala';
@@ -56,7 +56,7 @@ export function OpEscala({ op }: { op: Operacao }) {
     for (const p of r.auditores) {
       const existente = auditores.find(a => normalizarNome(a.nome) === normalizarNome(p.nome));
       if (existente) { if (p.papel && existente.papel !== p.papel) Object.assign(existente, { papel: p.papel }); continue; }
-      auditores.push({ id: novoId('aud'), nome: p.nome, papel: p.papel ?? 'carona', distrito, ativo: true, lugares: p.papel === 'motorista' ? 4 : undefined });
+      auditores.push({ id: idAuditor(p.nome, auditores.map(a => a.id)), nome: p.nome, papel: p.papel ?? 'carona', distrito, ativo: true, lugares: p.papel === 'motorista' ? 4 : undefined });
     }
     // unidades citadas que não existem no mapa viram unidades sem localização neste distrito
     const unidadesTodas: Unidade[] = [...estado.unidades];

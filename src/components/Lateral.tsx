@@ -75,7 +75,7 @@ export function Lateral({ aba, onAba, carregado, contagens, arquivo, onNova }: P
           </div>
         ) : null}
         <button className="botao secundario largo" onClick={onNova}>
-          <Upload size={16} strokeWidth={1.75} /> {arquivo ? 'Nova planilha' : 'Importar planilha'}
+          <Upload size={16} strokeWidth={1.75} /> {arquivo ? 'Nova planilha de cargas' : 'Importar planilha de cargas'}
         </button>
       </div>
     </aside>

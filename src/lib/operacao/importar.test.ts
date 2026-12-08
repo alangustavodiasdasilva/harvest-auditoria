@@ -107,6 +107,11 @@ describe('lerEscalaPlanilha', () => {
     expect(r2.turnos).toEqual([{ dia: 1, auditorNome: 'CICRANO', unidadeRotulo: 'ALFA', horas: 8, entrada: 420, saida: 1020, linha: 4 }]);
   });
 
+  it('módulo vazio sem horário: 8h no primeiro turno do dia, 4h no segundo', () => {
+    const r4 = lerEscalaPlanilha([linha1, pessoa('ZÉ', ['ALFA', '', '', '']), pessoa('', ['BETA', '', '', ''])]);
+    expect(r4.turnos.map((t) => t.horas)).toEqual([8, 4]);
+  });
+
   it('avisa quando não há cabeçalho ou dados inválidos', () => {
     expect(lerEscalaPlanilha([['a', 'b']]).avisos[0]).toMatch(/dias da semana/);
     const r3 = lerEscalaPlanilha([linha1, pessoa('X1', ['ALFA', 6, 'abc', ''])]);

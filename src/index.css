@@ -75,6 +75,7 @@ a { color: inherit; text-decoration: none; }
 /* ---------- botões ---------- */
 .botao { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: var(--r-ctrl);
   font-size: 13.5px; font-weight: 500; cursor: pointer; border: 1px solid transparent; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s; }
+.botao svg { flex: none; }
 .botao.primario { background: var(--primaria); color: #fff; }
 .botao.primario:hover { background: var(--primaria-forte); }
 .botao.secundario { background: var(--superficie); border-color: var(--borda); color: var(--texto); box-shadow: var(--sombra); }
@@ -521,12 +522,12 @@ tr.inativo td { opacity: .55; }
 .ge-pessoa strong { display: block; font-weight: 600; white-space: nowrap; }
 .papel { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: var(--r-pilula); background: var(--info-suave); color: var(--info); }
 .papel.motorista { background: var(--primaria-suave); color: var(--primaria-forte); }
-.ge-celula { min-width: 128px; }
+.ge-celula { min-width: 118px; max-width: 150px; }
 .ge-celula.ativa .ge-botao { outline: 2px solid var(--primaria); }
 .ge-botao { width: 100%; min-height: 48px; display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; text-align: left; }
 .ge-botao:hover { background: var(--superficie-2); }
 .ge-turno { display: flex; flex-direction: column; padding: 4px 8px; border-radius: 7px; font-size: 12px; line-height: 1.3; background: var(--superficie-2); border-left: 3px solid var(--neutro); }
-.ge-turno b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.ge-turno b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 128px; }
 .ge-turno small { color: var(--fraco); font-size: 11px; }
 .ge-turno.t-8h { border-left-color: var(--primaria); background: var(--primaria-suave); }
 .ge-turno.t-4h-manha { border-left-color: var(--achado); background: var(--achado-suave); }

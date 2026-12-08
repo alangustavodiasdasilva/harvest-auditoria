@@ -31,6 +31,7 @@ const UNIDADES: Unidade[] = [
   u('agro', 'Agro Sta Cruz L/0001-45'),
   u('cdm', 'CDM Agronegocios LTDA/0001-02'),
   u('lib', 'Com Cereais S Liberal Me/0001-10'),
+  u('coop', 'Cooperlate/0007-06'),
 ];
 
 describe('casarUnidade', () => {
@@ -53,6 +54,8 @@ describe('casarUnidade', () => {
     expect(casa('AGRO S. CRUZ')).toBe('agro');
     expect(casa('COM CEREAIS S LIBERAL')).toBe('lib');
     expect(casa('  Cerealista Frasson/0001-50  ')).toBe('fra');
+    // Uma letra de diferença em palavra longa.
+    expect(casa('COPERLATE')).toBe('coop');
   });
 
   it('retorna null quando é ambíguo ou desconhecido', () => {
