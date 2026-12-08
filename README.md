@@ -1,73 +1,44 @@
-# React + TypeScript + Vite
+# Harvest · Auditoria de cargas
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Painel web para auditar o relatório de acompanhamento de cargas. Tudo roda no navegador: a planilha não sai do computador.
 
-Currently, two official plugins are available:
+**Publicado em:** GitHub Pages (`/harvest-auditoria/`), com deploy automático a cada push na `main`. Pull requests rodam lint, testes e build no CI.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## O que faz
 
-## React Compiler
+| Seção | Para quê |
+|---|---|
+| **Filiais / Produtores** | Volume entregue e auditado, testes (positiva, negativa, declarada, participante), horário de pico e extrato completo de cada um |
+| **Divergências** | Produtores com carga **Negativa** misturada a **Positiva** ou **Declarada** (testagem contraditória) |
+| **Comparativo** | Batimento romaneio a romaneio (romaneio + placa) entre o auditado e a planilha do acumulado |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+O extrato de cada filial ou produtor, a lista de divergências e o resultado do comparativo podem ser exportados para `.xlsx`.
 
-## Expanding the ESLint configuration
+O cabeçalho da planilha é detectado sozinho nas 10 primeiras linhas, e as colunas são reconhecidas por vários nomes (veja `COL` em `src/lib/planilha.ts`).
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Desenvolvimento
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm ci
+npm run dev      # servidor local
+npm run lint
+npm test         # testes das regras de auditoria (vitest)
+npm run build
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Estrutura
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
 ```
+src/
+  lib/            regras de negócio, sem React
+    planilha.ts   leitura do Excel, análise, alertas, comparativo, exportação
+    indicadores.ts totais e regras de alerta usadas pela interface
+    tipos.ts / formato.ts
+  components/     interface (cartões, tabelas, extrato, comparativo…)
+  App.tsx         estado e navegação
+  index.css       sistema visual (mesma linguagem do ARGOS)
+```
+
+## Visual
+
+Segue a cara nova do ARGOS: fundo escuro, cartões de vidro desfocado, Urbanist fina, rótulos HUD monoespaçados e paleta quase monocromática. Só alerta (vermelho), achado (âmbar) e ok (verde) têm cor, e cada situação tem também uma forma própria (círculo, quadrado, anel, triângulo), para não depender só da cor.
