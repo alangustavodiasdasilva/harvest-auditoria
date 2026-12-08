@@ -6,13 +6,17 @@ Painel web para auditar o relatório de acompanhamento de cargas. Tudo roda no n
 
 ## O que faz
 
-| Seção | Para quê |
+| Tela | Para quê |
 |---|---|
-| **Filiais / Produtores** | Volume entregue e auditado, testes (positiva, negativa, declarada, participante), horário de pico e extrato completo de cada um |
+| **Visão geral** | Indicadores do período, volume por dia por resultado de teste, filiais com mais negativas, produtores em alerta e horário das cargas. Tem relatório para imprimir/salvar em PDF |
+| **Filiais / Produtores** | Tabela com colunas ordenáveis (ou cartões) e extrato completo de cada um, com filtros e exportação |
 | **Divergências** | Produtores com carga **Negativa** misturada a **Positiva** ou **Declarada** (testagem contraditória) |
 | **Comparativo** | Batimento romaneio a romaneio (romaneio + placa) entre o auditado e a planilha do acumulado |
+| **Mapas** | Mapas do Google My Maps salvos pelo usuário e exibidos dentro do sistema |
 
-O extrato de cada filial ou produtor, a lista de divergências e o resultado do comparativo podem ser exportados para `.xlsx`.
+- **Filtros globais** de período e filial valem para todas as telas de análise.
+- A última planilha fica **salva no navegador** (IndexedDB): recarregar a página não perde a análise.
+- Extrato, divergências e comparativo podem ser **exportados para `.xlsx`**.
 
 O cabeçalho da planilha é detectado sozinho nas 10 primeiras linhas, e as colunas são reconhecidas por vários nomes (veja `COL` em `src/lib/planilha.ts`).
 
@@ -31,14 +35,16 @@ npm run build
 ```
 src/
   lib/            regras de negócio, sem React
-    planilha.ts   leitura do Excel, análise, alertas, comparativo, exportação
-    indicadores.ts totais e regras de alerta usadas pela interface
-    tipos.ts / formato.ts
+    planilha.ts   leitura do Excel, cargas, agregação, alertas, comparativo, exportação
+    filtros.ts    filtros de período/filial e agrupamento por dia
+    mapas.ts      links do Google My Maps (conversão para incorporar) e armazenamento
+    armazenamento.ts  última planilha salva no IndexedDB
+    indicadores.ts / tipos.ts / formato.ts
   components/     interface (cartões, tabelas, extrato, comparativo…)
   App.tsx         estado e navegação
-  index.css       sistema visual (mesma linguagem do ARGOS)
+  index.css       sistema visual (tema claro)
 ```
 
 ## Visual
 
-Segue a cara nova do ARGOS: fundo escuro, cartões de vidro desfocado, Urbanist fina, rótulos HUD monoespaçados e paleta quase monocromática. Só alerta (vermelho), achado (âmbar) e ok (verde) têm cor, e cada situação tem também uma forma própria (círculo, quadrado, anel, triângulo), para não depender só da cor.
+Tema claro: superfícies brancas, verde como cor da marca e cor apenas onde há significado (negativa em vermelho, positiva em verde, rateio em âmbar). Cada resultado de teste tem também uma forma própria (círculo, quadrado, anel, triângulo), para não depender só da cor.

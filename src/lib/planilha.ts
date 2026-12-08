@@ -148,59 +148,58 @@ function calcularPico(lista: Entidade[]) {
   }
 }
 
-export function analisarLinhas(linhas: Linha[], arquivo: string): Analise {
-  const pMap = new Map<string, Entidade>();
-  const fMap = new Map<string, Entidade>();
-  const cargas: Carga[] = [];
-
-  for (const linha of linhas) {
-    const nomeProdutor = texto(getVal(linha, COL.produtor)).trim() || 'NÃO INFORMADO';
-    const nomeFilial = texto(getVal(linha, COL.filial), 'UNIDADE DESCONHECIDA');
-    const cnpjFilial = texto(getVal(linha, COL.cnpjFilial));
-    const chaveFilial = `${nomeFilial}|${cnpjFilial || 'S/N'}`;
-    const unidade = cnpjFilial ? `${nomeFilial} (${cnpjFilial})` : nomeFilial;
-
-    const peso = paraNumero(getVal(linha, COL.peso));
-    const pesoAuditado = paraNumero(getVal(linha, COL.pesoAuditado));
+/** Converte as linhas da planilha em cargas (uma por linha). */
+export function linhasParaCargas(linhas: Linha[]): Carga[] {
+  return linhas.map((linha, i) => {
+    const produtor = texto(getVal(linha, COL.produtor)).trim() || 'NÃO INFORMADO';
+    const filialNome = texto(getVal(linha, COL.filial), 'UNIDADE DESCONHECIDA');
+    const filialCnpj = texto(getVal(linha, COL.cnpjFilial));
     const resultadoTeste = texto(getVal(linha, COL.teste)).trim();
-    const naoAcompanhada = texto(getVal(linha, COL.naoAcompanhada)).trim().toLowerCase() === 'sim';
-
     const data = lerData(getVal(linha, COL.data));
     const horario = lerHora(getVal(linha, COL.hora));
-    const horaNum = horario.includes(':') ? parseInt(horario.split(':')[0], 10) : -1;
-
-    const docBruto = texto(getVal(linha, COL.documento), '-');
-    const docNum = parseInt(docBruto, 10);
-
-    if (!pMap.has(nomeProdutor)) pMap.set(nomeProdutor, novaEntidade('produtor', nomeProdutor, ''));
-    if (!fMap.has(chaveFilial)) fMap.set(chaveFilial, novaEntidade('filial', unidade, cnpjFilial));
-    const p = pMap.get(nomeProdutor)!;
-    const f = fMap.get(chaveFilial)!;
-
-    const carga: Carga = {
-      id: texto(getVal(linha, COL.id), `S/ID-${p.totalCargas + 1}`),
+    const documento = texto(getVal(linha, COL.documento), '-');
+    const docNum = parseInt(documento, 10);
+    return {
+      id: texto(getVal(linha, COL.id), `S/ID-${i + 1}`),
       data: data || 'N/D',
       horario: horario || 'N/D',
       timestamp: paraTimestamp(data, horario),
-      unidade,
+      unidade: filialCnpj ? `${filialNome} (${filialCnpj})` : filialNome,
+      filialNome,
+      filialCnpj,
       resultadoTeste: resultadoTeste || 'Sem Teste',
       classe: classificarTeste(resultadoTeste),
-      documento: docBruto,
+      documento,
       numeroDocumento: isNaN(docNum) ? null : docNum,
       auditor: texto(getVal(linha, COL.auditor), 'Indisponível'),
       placa: texto(getVal(linha, COL.placa), '-'),
-      produtor: nomeProdutor,
+      produtor,
       cnpj: texto(getVal(linha, COL.cpfProdutor)).trim(),
-      naoAcompanhada,
-      peso,
-      pesoAuditado,
+      naoAcompanhada: texto(getVal(linha, COL.naoAcompanhada)).trim().toLowerCase() === 'sim',
+      peso: paraNumero(getVal(linha, COL.peso)),
+      pesoAuditado: paraNumero(getVal(linha, COL.pesoAuditado)),
     };
-    cargas.push(carga);
+  });
+}
+
+/** Agrega cargas por produtor e por filial e detecta os alertas. */
+export function agregar(cargas: Carga[], arquivo: string): Analise {
+  const pMap = new Map<string, Entidade>();
+  const fMap = new Map<string, Entidade>();
+
+  for (const carga of cargas) {
+    const chaveFilial = `${carga.filialNome}|${carga.filialCnpj || 'S/N'}`;
+    if (!pMap.has(carga.produtor)) pMap.set(carga.produtor, novaEntidade('produtor', carga.produtor, ''));
+    if (!fMap.has(chaveFilial)) fMap.set(chaveFilial, novaEntidade('filial', carga.unidade, carga.filialCnpj));
+    const p = pMap.get(carga.produtor)!;
+    const f = fMap.get(chaveFilial)!;
+    const horaNum = carga.horario.includes(':') ? parseInt(carga.horario.split(':')[0], 10) : -1;
+    const peso = carga.peso;
 
     for (const e of [p, f]) {
       e.totalCargas++;
       e.pesoTotalEntregue += peso;
-      e.pesoAuditadoTotal += pesoAuditado;
+      e.pesoAuditadoTotal += carga.pesoAuditado;
       e.detalhesCargas.push(carga);
       if (horaNum >= 0) e.horasCount[horaNum] = (e.horasCount[horaNum] || 0) + 1;
       switch (carga.classe) {
@@ -211,8 +210,8 @@ export function analisarLinhas(linhas: Linha[], arquivo: string): Analise {
         default: e.outros++;
       }
     }
-    if (!p.subitems.includes(unidade)) p.subitems.push(unidade);
-    if (!f.subitems.includes(nomeProdutor)) f.subitems.push(nomeProdutor);
+    if (!p.subitems.includes(carga.unidade)) p.subitems.push(carga.unidade);
+    if (!f.subitems.includes(carga.produtor)) f.subitems.push(carga.produtor);
     if (!p.cnpj && carga.cnpj) p.cnpj = carga.cnpj;
   }
 
@@ -223,6 +222,10 @@ export function analisarLinhas(linhas: Linha[], arquivo: string): Analise {
   calcularPico(filiais);
 
   return { arquivo, produtores, filiais, cargas, alertas: detectarAlertas(produtores) };
+}
+
+export function analisarLinhas(linhas: Linha[], arquivo: string): Analise {
+  return agregar(linhasParaCargas(linhas), arquivo);
 }
 
 /**
@@ -238,9 +241,11 @@ export function detectarAlertas(produtores: Entidade[]): Alerta[] {
       .filter(c => c.classe === 'negativa' || c.classe === 'positiva' || c.classe === 'declarada')
       .sort((a, b) => a.timestamp - b.timestamp);
 
-    const resumo = [`${p.testadasNegativas} carga(s) com teste Negativo`];
-    if (p.testadasPositivas) resumo.push(`${p.testadasPositivas} Positiva(s)`);
-    if (p.declaradas) resumo.push(`${p.declaradas} Declarada(s)`);
+    const plural = (n: number, s: string, pl: string) => `${n} ${n === 1 ? s : pl}`;
+    const outras = [
+      p.testadasPositivas && plural(p.testadasPositivas, 'positiva', 'positivas'),
+      p.declaradas && plural(p.declaradas, 'declarada', 'declaradas'),
+    ].filter(Boolean).join(' e ');
 
     const doc = envolvidas[0]?.cnpj ? `***${envolvidas[0].cnpj.slice(-4)}` : '';
     alertas.push({
@@ -249,7 +254,7 @@ export function detectarAlertas(produtores: Entidade[]): Alerta[] {
       produtor: p.nome,
       documentoFinal: doc,
       titulo: 'Testagem contraditória',
-      descricao: `O produtor acusou uma mistura de qualidade nas entregas: ${resumo.join(' misturadas com ')}. Abaixo, o extrato das cargas divergentes em ordem cronológica.`,
+      descricao: `${plural(p.testadasNegativas, 'carga negativa', 'cargas negativas')} junto com ${outras} do mesmo produtor. Abaixo, as cargas envolvidas em ordem cronológica.`,
       timestamp: envolvidas[envolvidas.length - 1]?.timestamp ?? 0,
       cargasEnvolvidas: envolvidas,
     });

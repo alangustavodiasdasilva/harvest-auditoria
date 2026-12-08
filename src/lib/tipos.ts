@@ -7,7 +7,10 @@ export interface Carga {
   data: string;
   horario: string;
   timestamp: number;
+  /** Nome + CNPJ entre parênteses (rótulo único da filial). */
   unidade: string;
+  filialNome: string;
+  filialCnpj: string;
   resultadoTeste: string;
   classe: ClasseTeste;
   documento: string;
