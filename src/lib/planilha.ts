@@ -355,3 +355,29 @@ export async function exportarComparativo(resultados: ResultadoComparativo[], no
   xlsx.utils.book_append_sheet(wb, ws, 'Comparativo');
   xlsx.writeFile(wb, nomeArquivo);
 }
+
+/** Exporta uma lista de cargas (extrato, divergências) para .xlsx. */
+export async function exportarCargas(cargas: Carga[], nomeArquivo: string, aba = 'Cargas') {
+  const xlsx = await import('xlsx');
+  const linhas = cargas.map(c => ({
+    Data: c.data,
+    'Horário': c.horario,
+    Filial: c.unidade,
+    Produtor: c.produtor,
+    'CPF/CNPJ produtor': c.cnpj,
+    'Resultado do teste': c.resultadoTeste,
+    Acompanhada: c.naoAcompanhada ? 'Não' : 'Sim',
+    Auditor: c.auditor,
+    Romaneio: c.documento,
+    Placa: c.placa,
+    'Peso (kg)': c.peso,
+    'Peso auditado (kg)': c.pesoAuditado,
+  }));
+  const wb = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet(linhas), aba.slice(0, 31));
+  xlsx.writeFile(wb, nomeArquivo);
+}
+
+/** Nome de arquivo seguro: sem acentos nem caracteres especiais. */
+export const nomeSeguro = (s: string) =>
+  s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 60);

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Download, Search, X } from 'lucide-react';
 import type { ClasseTeste, Entidade } from '../lib/tipos';
 import { massa, nomeFilial, num, ROTULO_CLASSE } from '../lib/formato';
 import { TabelaCargas } from './TabelaCargas';
 import { Composicao } from './Composicao';
+import { Horas } from './Horas';
+import { exportarCargas, nomeSeguro } from '../lib/planilha';
 
 interface Props {
   e: Entidade;
@@ -68,7 +70,16 @@ export function Extrato({ e, onFechar, onProdutor }: Props) {
           <div><dt className="hud">Cargas</dt><dd className="valor num">{num(e.totalCargas)}</dd></div>
           <div><dt className="hud">Pico</dt><dd className="valor num pico">{e.horarioPico}</dd></div>
         </dl>
-        <div className="gaveta-comp"><Composicao pos={e.pesoPositivas} neg={e.pesoNegativas} dec={e.pesoDeclaradas} legenda /></div>
+        <div className="gaveta-graficos">
+          <div>
+            <span className="hud">Composição por peso</span>
+            <Composicao pos={e.pesoPositivas} neg={e.pesoNegativas} dec={e.pesoDeclaradas} legenda />
+          </div>
+          <div>
+            <span className="hud">Cargas por hora</span>
+            <Horas contagem={e.horasCount} />
+          </div>
+        </div>
 
         <div className="gaveta-filtros">
           <div className="busca">
@@ -82,6 +93,9 @@ export function Extrato({ e, onFechar, onProdutor }: Props) {
               </button>
             ))}
           </div>
+          <button className="chave" onClick={() => exportarCargas(cargas, `extrato_${nomeSeguro(ehFilial ? nomeFilial(e.nome) : e.nome)}.xlsx`, 'Extrato')}>
+            <Download size={14} strokeWidth={1.5} /> Exportar {cargas.length !== e.detalhesCargas.length ? `(${cargas.length})` : ''}
+          </button>
         </div>
 
         <div className="gaveta-corpo">

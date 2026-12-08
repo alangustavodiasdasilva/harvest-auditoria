@@ -245,7 +245,8 @@ tbody tr:hover { background: rgba(255,255,255,.05); }
 .acomp.nao { color: var(--alerta); }
 
 /* ---------- divergências ---------- */
-.intro { max-width: 80ch; padding: 0 var(--e2); }
+.intro-linha { display: flex; align-items: center; justify-content: space-between; gap: var(--e4); flex-wrap: wrap; padding: 0 var(--e2); }
+.intro { max-width: 80ch; }
 .intro b { color: var(--texto); font-weight: 400; }
 .alerta-cartao { display: flex; flex-direction: column; gap: var(--e4); border-color: color-mix(in srgb, var(--alerta) 35%, transparent); }
 .alerta-cab { display: flex; align-items: flex-start; gap: var(--e3); }
@@ -299,7 +300,15 @@ td.dir .par-b { justify-content: flex-end; }
 .gaveta-numeros > div { border-left: 1px solid var(--fio); padding-left: var(--e3); min-width: 0; }
 .gaveta-numeros .valor { font-size: 28px; }
 .gaveta-numeros .pico { font-size: 20px; padding-top: 6px; }
-.gaveta-comp { padding: 0 var(--e5) var(--e4); }
+.gaveta-graficos { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e6); padding: 0 var(--e5) var(--e4); }
+.gaveta-graficos > div { display: flex; flex-direction: column; gap: var(--e2); min-width: 0; }
+.horas { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.horas-barras { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; height: 44px; align-items: end; }
+.horas-col { height: 100%; display: flex; align-items: flex-end; border-bottom: 1px solid var(--fio); }
+.horas-col i { display: block; width: 100%; border-radius: 2px 2px 0 0; background: rgba(238,241,239,.35); }
+.horas-col.pico i { background: var(--achado); }
+.horas-col:hover i { background: var(--texto); }
+.horas-eixo { display: flex; justify-content: space-between; font-size: 10px; }
 .gaveta-filtros { display: flex; gap: var(--e2); align-items: center; flex-wrap: wrap; padding: var(--e3) var(--e5); border-top: 1px solid var(--fio); }
 .gaveta-filtros .busca { height: 38px; flex: 1 1 240px; }
 .segmentos { display: flex; gap: 2px; padding: 3px; border-radius: var(--r-pilula); border: 1px solid var(--borda); flex-wrap: wrap; }
@@ -316,6 +325,7 @@ td.dir .par-b { justify-content: flex-end; }
   .passos { grid-template-columns: 1fr; }
   .etapas { grid-template-columns: 1fr; }
   .gaveta-numeros { grid-template-columns: repeat(2, 1fr); }
+  .gaveta-graficos { grid-template-columns: 1fr; gap: var(--e4); }
   .selo-marca { display: none; }
 }
 @media (max-width: 640px) {
