@@ -85,9 +85,8 @@ export function PainelComparativo({ filiais, cargas }: { filiais: Entidade[]; ca
       <section className="vidro cartao">
         <div className="cab-secao">
           <div>
-            <span className="hud">Conferência cruzada de romaneios</span>
-            <h2 className="titulo-secao">Auditado × acumulado</h2>
-            <p className="rot">Batimento automático entre a sua inspeção e o consolidado corporativo, por romaneio e placa.</p>
+            <h2 className="titulo-secao">Como funciona</h2>
+            <p className="rot">Escolha a unidade e carregue a planilha do acumulado. Cada romaneio é casado com a auditoria pelo número e pela placa.</p>
           </div>
           <a className="chave" href={modelo} download="modelo_audit_final.xlsx">
             <FileSpreadsheet size={14} strokeWidth={1.5} /> Baixar modelo (.xlsx)

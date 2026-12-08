@@ -1,32 +1,27 @@
-import { useCallback, useMemo, useState } from 'react';
-import { ArrowLeftRight, Building2, Search, ShieldAlert, User, X } from 'lucide-react';
-import type { Analise, Entidade } from './lib/tipos';
-import { analisarLinhas, lerLinhas } from './lib/planilha';
-import { num } from './lib/formato';
-import { Marca } from './components/Marca';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LayoutGrid, Rows3, Search, X } from 'lucide-react';
+import type { Carga, Entidade } from './lib/tipos';
+import { agregar, lerLinhas, linhasParaCargas } from './lib/planilha';
+import { apagarSessao, carregarSessao, salvarSessao } from './lib/armazenamento';
+import { FILTROS_VAZIOS, filtrarCargas, intervaloDatas, type Filtros } from './lib/filtros';
+import { nomeFilial, num } from './lib/formato';
+import { Lateral, type Aba } from './components/Lateral';
+import { BarraFiltros } from './components/BarraFiltros';
 import { Envio } from './components/Envio';
-import { Resumo } from './components/Resumo';
-import { somarTotais } from './lib/indicadores';
+import { VisaoGeral } from './components/VisaoGeral';
+import { TabelaEntidades } from './components/TabelaEntidades';
 import { CartaoEntidade } from './components/CartaoEntidade';
 import { PainelAlertas } from './components/PainelAlertas';
 import { PainelComparativo } from './components/PainelComparativo';
 import { Extrato } from './components/Extrato';
+import { Mapas } from './components/Mapas';
 
-type Aba = 'filial' | 'produtor' | 'auditoria' | 'comparativo';
-type Ordem = 'padrao' | 'volume' | 'positivas' | 'negativas' | 'declaradas' | 'auditado' | 'cargas';
+interface Sessao { arquivo: string; importadoEm: number; cargas: Carga[] }
 
-const PAGINA = 48;
+const PAGINA_CARTOES = 48;
+const dataBR = (iso: string) => iso.split('-').reverse().join('/');
 
-const ORDENS: Record<Exclude<Ordem, 'padrao'>, (a: Entidade, b: Entidade) => number> = {
-  volume: (a, b) => b.pesoTotalEntregue - a.pesoTotalEntregue,
-  positivas: (a, b) => b.testadasPositivas - a.testadasPositivas,
-  negativas: (a, b) => b.testadasNegativas - a.testadasNegativas,
-  declaradas: (a, b) => b.declaradas - a.declaradas,
-  auditado: (a, b) => b.pesoAuditadoTotal - a.pesoAuditadoTotal,
-  cargas: (a, b) => b.totalCargas - a.totalCargas,
-};
-
-function filtrar(lista: Entidade[], termo: string) {
+function filtrarEntidades(lista: Entidade[], termo: string) {
   const t = termo.trim().toLowerCase();
   if (!t) return lista;
   const digitos = t.replace(/\D/g, '');
@@ -39,180 +34,218 @@ function filtrar(lista: Entidade[], termo: string) {
 }
 
 export default function App() {
-  const [analise, setAnalise] = useState<Analise | null>(null);
+  const [sessao, setSessao] = useState<Sessao | null>(null);
+  const [restaurando, setRestaurando] = useState(true);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
 
-  const [aba, setAba] = useState<Aba>('filial');
+  const [aba, setAba] = useState<Aba>('geral');
+  const [filtros, setFiltros] = useState<Filtros>(FILTROS_VAZIOS);
   const [busca, setBusca] = useState('');
-  const [ordem, setOrdem] = useState<Ordem>('padrao');
-  const [limite, setLimite] = useState(PAGINA);
+  const [modo, setModo] = useState<'tabela' | 'cartoes'>('tabela');
+  const [limite, setLimite] = useState(PAGINA_CARTOES);
   const [aberta, setAberta] = useState<Entidade | null>(null);
+  const entrada = useRef<HTMLInputElement>(null);
+
+  // reabre a última planilha analisada neste navegador
+  useEffect(() => {
+    carregarSessao().then(s => {
+      if (s?.cargas?.length) setSessao(s);
+      setRestaurando(false);
+    });
+  }, []);
 
   const enviar = async (f: File) => {
     setCarregando(true);
     setErro('');
     try {
-      const linhas = await lerLinhas(f);
-      const a = analisarLinhas(linhas, f.name);
-      if (a.cargas.length === 0) throw new Error('Nenhuma carga encontrada na planilha.');
-      setAnalise(a);
-      irPara('filial');
+      const cargas = linhasParaCargas(await lerLinhas(f));
+      if (cargas.length === 0) throw new Error('Nenhuma carga encontrada na planilha.');
+      const nova = { arquivo: f.name, importadoEm: Date.now(), cargas };
+      setSessao(nova);
+      setFiltros(FILTROS_VAZIOS);
+      setAberta(null);
+      irPara('geral');
+      salvarSessao(nova);
     } catch (err) {
       console.error(err);
-      setErro(err instanceof Error && err.message ? err.message : 'Ocorreu um erro ao processar o arquivo. Verifique se é a planilha correta.');
+      setErro(err instanceof Error && err.message ? err.message : 'Não foi possível ler o arquivo. Verifique se é a planilha correta.');
     } finally {
       setCarregando(false);
     }
   };
 
-  const reiniciar = () => {
-    setAnalise(null);
+  const descartar = () => {
+    if (!confirm('Fechar a planilha atual? Ela deixa de ficar salva neste navegador.')) return;
+    setSessao(null);
     setAberta(null);
-    setErro('');
-    irPara('filial');
-    setOrdem('padrao');
+    setFiltros(FILTROS_VAZIOS);
+    apagarSessao();
   };
 
   function irPara(nova: Aba) {
     setAba(nova);
     setBusca('');
-    setLimite(PAGINA);
+    setLimite(PAGINA_CARTOES);
   }
+
+  // análise completa (para listas de filtro) e análise filtrada (para as telas)
+  const completa = useMemo(() => (sessao ? agregar(sessao.cargas, sessao.arquivo) : null), [sessao]);
+  const cargasFiltradas = useMemo(() => (sessao ? filtrarCargas(sessao.cargas, filtros) : []), [sessao, filtros]);
+  const analise = useMemo(() => (sessao ? agregar(cargasFiltradas, sessao.arquivo) : null), [sessao, cargasFiltradas]);
+  const limites = useMemo(() => intervaloDatas(sessao?.cargas ?? []), [sessao]);
 
   const abrirProdutor = useCallback((nome: string) => {
     const p = analise?.produtores.find(x => x.nome === nome);
-    if (p) { setAba('produtor'); setAberta(p); }
+    if (p) setAberta(p);
   }, [analise]);
   const fecharExtrato = useCallback(() => setAberta(null), []);
 
-  const totais = useMemo(() => somarTotais(analise?.produtores ?? []), [analise]);
-
   const lista = useMemo(() => {
-    if (!analise) return [];
-    const base = aba === 'produtor' ? analise.produtores : analise.filiais;
-    const f = filtrar(base, busca);
-    return ordem === 'padrao' ? f : [...f].sort(ORDENS[ordem]);
-  }, [analise, aba, busca, ordem]);
+    if (!analise || (aba !== 'filial' && aba !== 'produtor')) return [];
+    return filtrarEntidades(aba === 'produtor' ? analise.produtores : analise.filiais, busca);
+  }, [analise, aba, busca]);
+
+  const periodo = useMemo(() => {
+    const de = filtros.de || limites.min, ate = filtros.ate || limites.max;
+    const datas = de && ate ? (de === ate ? dataBR(de) : `${dataBR(de)} a ${dataBR(ate)}`) : 'Sem datas na planilha';
+    return `${datas} · ${filtros.filial ? nomeFilial(filtros.filial) : 'todas as filiais'}`;
+  }, [filtros, limites]);
+
+  const precisaDados = aba !== 'mapas';
+  const mostrarFiltros = analise && completa && ['geral', 'filial', 'produtor', 'auditoria'].includes(aba);
 
   return (
-    <>
-      <header className="topo">
-        <Marca />
-        <div className="topo-dir">
-          <div className="vidro pilula" role="status">
-            <span className={`ponto ${analise ? 'ativo' : carregando ? 'ocupado' : ''}`} />
-            <span className="pilula-txt">
-              {carregando ? 'Processando planilha…' : analise
-                ? <><span className="truncar arquivo" title={analise.arquivo}>{analise.arquivo}</span> · <span className="num">{num(analise.cargas.length)}</span> cargas</>
-                : 'Aguardando planilha'}
-            </span>
-          </div>
-          {analise && <button className="vidro pilula botao" onClick={reiniciar}>Nova planilha</button>}
-        </div>
-      </header>
+    <div className="app">
+      <Lateral
+        aba={aba}
+        onAba={irPara}
+        carregado={Boolean(analise)}
+        contagens={{ filiais: analise?.filiais.length ?? 0, produtores: analise?.produtores.length ?? 0, alertas: analise?.alertas.length ?? 0 }}
+        arquivo={sessao ? { nome: sessao.arquivo, cargas: sessao.cargas.length, importadoEm: sessao.importadoEm } : undefined}
+        onNova={() => entrada.current?.click()}
+      />
+      <input ref={entrada} type="file" accept=".xlsx,.xls,.csv" className="so-leitor" tabIndex={-1}
+        onChange={e => { const f = e.target.files?.[0]; if (f) enviar(f); e.target.value = ''; }} />
 
-      <main className="conteudo">
-        {!analise ? (
-          <section className="inicio">
-            <span className="hud">Painel de segurança e qualidade</span>
-            <h2 className="titulo-grande">Análise integrada de cargas</h2>
-            <p className="texto-situ">
-              Cruza o relatório de acompanhamento de cargas para detectar quebras operacionais, testagens contraditórias e
-              divergências entre o auditado e o acumulado. Tudo roda no seu navegador: a planilha não sai do computador.
-            </p>
-            <Envio
-              titulo="Importar planilha de cargas"
-              subtitulo="Arraste e solte o relatorio_acompanhamento_cargas.xlsx aqui, ou clique para escolher"
-              carregando={carregando}
-              onArquivo={enviar}
-            />
-            {erro && <p className="aviso-erro" role="alert">{erro}</p>}
-            <ol className="etapas">
-              <li><span className="hud">01</span><b>Visão por filial e produtor</b><span className="rot">Volume, testes e horário de pico de cada um.</span></li>
-              <li><span className="hud">02</span><b>Divergências</b><span className="rot">Produtores com negativa misturada a positiva ou declarada.</span></li>
-              <li><span className="hud">03</span><b>Comparativo</b><span className="rot">Batimento romaneio a romaneio com o acumulado.</span></li>
-            </ol>
-          </section>
+      <main className="principal">
+        {mostrarFiltros && (
+          <BarraFiltros filtros={filtros} onFiltros={setFiltros} filiais={completa.filiais} limites={limites}
+            total={sessao!.cargas.length} filtradas={cargasFiltradas.length} />
+        )}
+        {carregando && sessao && <div className="faixa-aviso" role="status">Processando a nova planilha…</div>}
+        {erro && sessao && <div className="faixa-aviso erro" role="alert">{erro} <button className="botao fantasma" onClick={() => setErro('')}><X size={14} /></button></div>}
+
+        {precisaDados && !analise ? (
+          restaurando ? <div className="pagina"><p className="fraco">Carregando…</p></div> : (
+            <section className="inicio">
+              <span className="selo">Painel de segurança e qualidade</span>
+              <h1>Análise integrada de cargas</h1>
+              <p className="inicio-texto">
+                Importe o relatório de acompanhamento de cargas para ver o desempenho de cada filial e produtor,
+                encontrar testagens contraditórias e conferir o auditado contra o acumulado.
+              </p>
+              <Envio
+                titulo="Importar planilha de cargas"
+                subtitulo="Arraste o relatorio_acompanhamento_cargas.xlsx para cá ou clique para escolher"
+                carregando={carregando}
+                onArquivo={enviar}
+              />
+              {erro && <p className="aviso-erro" role="alert">{erro}</p>}
+              <p className="inicio-nota">Tudo é processado no seu navegador: a planilha não é enviada para nenhum servidor.</p>
+            </section>
+          )
         ) : (
           <>
-            <nav className="vidro abas" aria-label="Seções">
-              {([
-                ['filial', Building2, 'Filiais', analise.filiais.length],
-                ['produtor', User, 'Produtores', analise.produtores.length],
-                ['auditoria', ShieldAlert, 'Divergências', analise.alertas.length],
-                ['comparativo', ArrowLeftRight, 'Comparativo', null],
-              ] as const).map(([id, Icone, rotulo, n]) => (
-                <button key={id} className="aba" aria-pressed={aba === id} onClick={() => irPara(id)}>
-                  <Icone size={16} strokeWidth={1.5} />
-                  <span>{rotulo}</span>
-                  {n !== null && <b className={`num ${id === 'auditoria' && n > 0 ? 'selo' : ''}`}>{num(n)}</b>}
-                </button>
-              ))}
-            </nav>
+            {aba === 'geral' && analise && (
+              <VisaoGeral analise={analise} periodo={periodo} onAbrir={setAberta} onIr={irPara} />
+            )}
 
-            {(aba === 'filial' || aba === 'produtor') && (
-              <div className="pilha">
-                <Resumo t={totais} filiais={analise.filiais.length} produtores={analise.produtores.length} />
-
+            {(aba === 'filial' || aba === 'produtor') && analise && (
+              <div className="pagina">
+                <header className="pagina-cab">
+                  <div>
+                    <h1>{aba === 'filial' ? 'Filiais' : 'Produtores'}</h1>
+                    <p>{periodo} · clique em uma linha para ver o extrato</p>
+                  </div>
+                </header>
                 <div className="ferramentas">
-                  <div className="busca vidro">
-                    <Search size={16} strokeWidth={1.5} aria-hidden="true" />
+                  <label className="busca">
+                    <Search size={16} strokeWidth={1.75} aria-hidden="true" />
                     <input
                       value={busca}
-                      onChange={e => { setBusca(e.target.value); setLimite(PAGINA); }}
-                      placeholder={`Nome, placa, romaneio ou CPF/CNPJ de ${aba === 'produtor' ? 'produtor' : 'filial'}…`}
-                      aria-label="Pesquisar"
+                      onChange={e => { setBusca(e.target.value); setLimite(PAGINA_CARTOES); }}
+                      placeholder={`Buscar por nome, placa, romaneio ou ${aba === 'produtor' ? 'CPF/CNPJ' : 'CNPJ'}…`}
+                      aria-label="Buscar"
                     />
                     {busca && <button className="limpar" onClick={() => setBusca('')} aria-label="Limpar busca"><X size={14} /></button>}
+                  </label>
+                  <span className="fraco num">{num(lista.length)} {aba === 'filial' ? 'filiais' : 'produtores'}</span>
+                  <div className="alternar" role="group" aria-label="Modo de exibição">
+                    <button aria-pressed={modo === 'tabela'} onClick={() => setModo('tabela')}><Rows3 size={16} /> Tabela</button>
+                    <button aria-pressed={modo === 'cartoes'} onClick={() => setModo('cartoes')}><LayoutGrid size={16} /> Cartões</button>
                   </div>
-                  <select className="vidro seletor" value={ordem} onChange={e => setOrdem(e.target.value as Ordem)} aria-label="Ordenar">
-                    <option value="padrao">Ordem original (volume)</option>
-                    <option value="volume">Maior volume (kg)</option>
-                    <option value="positivas">Mais cargas positivas</option>
-                    <option value="negativas">Mais cargas negativas</option>
-                    <option value="declaradas">Mais declaradas</option>
-                    <option value="auditado">Maior volume auditado</option>
-                    <option value="cargas">Mais lotações</option>
-                  </select>
-                  <span className="hud contador">{num(lista.length)} {aba === 'produtor' ? 'produtores' : 'filiais'}</span>
                 </div>
 
                 {lista.length === 0 ? (
-                  <section className="vidro cartao estado-vazio"><p className="rot">Nenhum resultado para “{busca}” nesta visão.</p></section>
+                  <section className="cartao estado-vazio"><p className="fraco">Nenhum resultado{busca ? ` para “${busca}”` : ''}.</p></section>
+                ) : modo === 'tabela' ? (
+                  <section className="cartao sem-pad"><TabelaEntidades key={aba} lista={lista} onAbrir={setAberta} /></section>
                 ) : (
-                  <div className="grade-cartoes">
-                    {lista.slice(0, limite).map(e => (
-                      <CartaoEntidade
-                        key={`${e.tipo}-${e.nome}`}
-                        e={e}
-                        onAbrir={() => setAberta(e)}
-                        onSubitem={aba === 'filial' ? abrirProdutor : undefined}
-                      />
-                    ))}
-                  </div>
-                )}
-                {lista.length > limite && (
-                  <button className="chave mais" onClick={() => setLimite(l => l + PAGINA)}>
-                    Mostrar mais {num(Math.min(PAGINA, lista.length - limite))} de {num(lista.length - limite)} restantes
-                  </button>
+                  <>
+                    <div className="grade-cartoes">
+                      {lista.slice(0, limite).map(e => (
+                        <CartaoEntidade key={`${e.tipo}-${e.nome}`} e={e} onAbrir={() => setAberta(e)}
+                          onSubitem={aba === 'filial' ? abrirProdutor : undefined} />
+                      ))}
+                    </div>
+                    {lista.length > limite && (
+                      <button className="botao secundario mais" onClick={() => setLimite(l => l + PAGINA_CARTOES)}>
+                        Mostrar mais ({num(lista.length - limite)} restantes)
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             )}
 
-            {aba === 'auditoria' && <PainelAlertas alertas={analise.alertas} onProdutor={abrirProdutor} />}
+            {aba === 'auditoria' && analise && (
+              <div className="pagina">
+                <header className="pagina-cab">
+                  <div>
+                    <h1>Divergências</h1>
+                    <p>{periodo}</p>
+                  </div>
+                </header>
+                <PainelAlertas alertas={analise.alertas} onProdutor={abrirProdutor} />
+              </div>
+            )}
 
-            {/* mantido montado para não perder o resultado ao trocar de aba */}
-            <div hidden={aba !== 'comparativo'}>
-              <PainelComparativo key={analise.arquivo} filiais={analise.filiais} cargas={analise.cargas} />
-            </div>
+            {/* mantido montado para não perder o resultado ao trocar de tela */}
+            {sessao && completa && (
+              <div className="pagina" hidden={aba !== 'comparativo'}>
+                <header className="pagina-cab">
+                  <div>
+                    <h1>Comparativo</h1>
+                    <p>Batimento romaneio a romaneio entre a auditoria e a planilha do acumulado.</p>
+                  </div>
+                </header>
+                <PainelComparativo key={`${sessao.arquivo}-${sessao.importadoEm}`} filiais={completa.filiais} cargas={sessao.cargas} />
+              </div>
+            )}
+
+            {aba === 'mapas' && <Mapas />}
           </>
+        )}
+
+        {sessao && aba !== 'mapas' && (
+          <footer className="rodape so-tela">
+            <button className="link-acao" onClick={descartar}>Fechar planilha e apagar do navegador</button>
+          </footer>
         )}
       </main>
 
-      <footer className="rodape hud">Harvest · auditoria de cargas · processamento local</footer>
-
       {aberta && <Extrato key={`${aberta.tipo}-${aberta.nome}`} e={aberta} onFechar={fecharExtrato} onProdutor={abrirProdutor} />}
-    </>
+    </div>
   );
 }

@@ -47,7 +47,7 @@ export function TabelaCargas({ cargas, produtor, filial, auditor, onProdutor }: 
               {filial && (
                 <td className="truncar" title={c.unidade}>
                   {nomeFilial(c.unidade)}
-                  {cnpjFilial(c.unidade) && <span className="sub num"> · {cnpjFilial(c.unidade).slice(-5)}</span>}
+                  {cnpjFilial(c.unidade) && <span className="fraco num"> · {cnpjFilial(c.unidade).slice(-5)}</span>}
                 </td>
               )}
               <td><EtiquetaTeste classe={c.classe} texto={c.resultadoTeste} /></td>
