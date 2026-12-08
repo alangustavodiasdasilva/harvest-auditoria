@@ -76,6 +76,10 @@ a { color: inherit; text-decoration: none; }
 .botao { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: var(--r-ctrl);
   font-size: 13.5px; font-weight: 500; cursor: pointer; border: 1px solid transparent; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s; }
 .botao svg { flex: none; }
+/* botão bloqueado precisa parecer bloqueado */
+.botao:disabled, .botao[aria-disabled="true"], .chave:disabled, .botao-icone:disabled, .chips button:disabled {
+  background: var(--fio) !important; color: #9aa39d !important; border-color: var(--borda) !important; box-shadow: none !important; cursor: not-allowed; }
+.botao.fantasma:disabled, .botao-icone:disabled { background: transparent !important; }
 .botao.primario { background: var(--primaria); color: #fff; }
 .botao.primario:hover { background: var(--primaria-forte); }
 .botao.secundario { background: var(--superficie); border-color: var(--borda); color: var(--texto); box-shadow: var(--sombra); }
@@ -480,6 +484,8 @@ td.dir .par-b { justify-content: flex-end; }
 .pop-sub { color: var(--fraco); font-size: 12px; }
 .pop-grade { display: grid; grid-template-columns: auto auto; gap: 2px 14px; margin-top: 8px; font-size: 12.5px; }
 .pop-grade span { color: var(--fraco); }
+.destaque-cartao { border-color: #ecd9ae; background: #fffdf6; }
+.destaque-cartao .acoes-cab { margin: 12px 0; }
 .passo-a-passo h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; margin-bottom: 10px; }
 .passo-a-passo ol { list-style: decimal; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; color: var(--suave); }
 .lista-lateral { display: flex; flex-direction: column; max-height: calc(100vh - 220px); }
@@ -612,6 +618,9 @@ input[type="time"]:focus, .entrada-unidade input:focus { border-color: var(--pri
 .resumo-carga > div { display: flex; flex-direction: column; gap: 2px; }
 .resumo-carga b { font-size: 18px; font-weight: 650; }
 .resumo-carga .fraco { font-size: 12.5px; }
+.bloqueio-gerar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 14px; padding: 14px 16px; border-radius: var(--r-ctrl); background: var(--achado-suave); border: 1px solid #ecd9ae; color: #6b4507; }
+.bloqueio-gerar strong { display: block; font-size: 14.5px; }
+.bloqueio-gerar span { font-size: 13.5px; }
 .botao.grande { height: 44px; padding: 0 20px; font-size: 14.5px; }
 .ajuste-fino summary { cursor: pointer; padding: 2px 0; }
 .ajuste-fino[open] summary { margin-bottom: 12px; }

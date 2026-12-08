@@ -3,8 +3,8 @@ import { Crosshair, Download, FileSpreadsheet, FileUp, Info, Plus, Search, Trash
 import type { Operacao } from '../../hooks/useOperacao';
 import type { IndicadorUnidade } from '../../lib/operacao/cores';
 import type { Ponto, Unidade } from '../../lib/operacao/tipos';
-import { lerArquivoMapa } from '../../lib/operacao/kml';
-import { casarUnidade, idUnidade, montarUnidades, sufixoCnpj } from '../../lib/operacao/unidades';
+import { ErroLinkDeRede, lerArquivoMapa } from '../../lib/operacao/kml';
+import { acharUnidadeExata, idUnidade, montarUnidades, sufixoCnpj } from '../../lib/operacao/unidades';
 import { baixarModelo, lerPlanilhaUnidades, lerPrimeiraAba } from '../../lib/operacao/modelos';
 import { centro, localizarCidade, localizarCidades } from '../../lib/operacao/estado';
 import { canonDistrito, contarTurnos, removerUnidade } from '../../lib/operacao/pendentes';
@@ -28,6 +28,8 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
   const [carregando, setCarregando] = useState(false);
   const [progresso, setProgresso] = useState('');
   const [nova, setNova] = useState({ nome: '', cidade: '' });
+  /** Link do mapa completo, quando o arquivo importado só tinha o link de rede. */
+  const [linkMapa, setLinkMapa] = useState<string | null>(null);
 
   // a mira vale só para a unidade escolhida no distrito atual; Esc cancela
   const marcandoAtual = marcando && estado.unidades.some(u => u.id === marcando && u.distrito === distrito) ? marcando : null;
@@ -48,6 +50,7 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
   const importar = async (f: File) => {
     setCarregando(true);
     setAviso('');
+    setLinkMapa(null);
     try {
       const pontos = await lerArquivoMapa(f);
       if (!pontos.length) throw new Error('Nenhum ponto encontrado no arquivo.');
@@ -59,7 +62,8 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
       const ds = new Set(unidades.map(u => u.distrito)).size;
       setAviso(`${pontos.length} pontos importados em ${ds} distrito(s).${semLocal.length ? ` ${semLocal.length} unidade(s) ainda sem localização.` : ''}`);
     } catch (err) {
-      setAviso(err instanceof Error ? err.message : 'Não foi possível ler o arquivo do mapa.');
+      if (err instanceof ErroLinkDeRede && err.link) setLinkMapa(err.link);
+      else setAviso(err instanceof Error ? err.message : 'Não foi possível ler o arquivo do mapa.');
     } finally {
       setCarregando(false);
     }
@@ -79,8 +83,8 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
     const lista: Unidade[] = [...estado.unidades];
     let novas = 0;
     for (const l of lidas) {
-      const rotulo = l.cnpj ? `${l.nome} ${l.cnpj}` : l.nome;
-      const existente = casarUnidade(rotulo, lista);
+      // comparação exata: "Unidade 1" e "Unidade 2" são unidades diferentes
+      const existente = acharUnidadeExata(l.nome, l.cnpj, lista);
       const local = l.lat !== undefined && l.lng !== undefined ? { lat: l.lat, lng: l.lng } : undefined;
       if (existente) {
         // distrito em branco na planilha não tira a unidade do distrito em que ela já está
@@ -109,7 +113,7 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
     ev.preventDefault();
     const nome = nova.nome.trim(), cidade = nova.cidade.trim();
     if (!nome || !distrito) return;
-    if (casarUnidade(nome, doDistrito)) { setAviso(`Já existe uma unidade parecida com “${nome}” neste distrito.`); return; }
+    if (acharUnidadeExata(nome, undefined, doDistrito)) { setAviso(`Já existe a unidade “${nome}” neste distrito.`); return; }
     const id = idUnidade(nome, new Set(estado.unidades.map(u => u.id)));
     atualizar(e => ({ ...e, unidades: [...e.unidades, { id, nome, distrito, cidade: cidade || undefined, cnpjSufixo: sufixoCnpj(nome), apelidos: [nome] }] }));
     setNova({ nome: '', cidade: '' });
@@ -158,13 +162,28 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
       {progresso && <div className="faixa-aviso" role="status">{progresso}</div>}
       {aviso && <div className="faixa-aviso" role="status"><div>{aviso}</div><button className="botao fantasma" onClick={() => setAviso('')} aria-label="Fechar aviso">×</button></div>}
 
+      {linkMapa && (
+        <section className="cartao passo-a-passo destaque-cartao" role="alert">
+          <h2><Info size={18} /> Falta um passo: esse arquivo é só um atalho para o mapa</h2>
+          <p className="texto-situ">O arquivo que você importou não traz as unidades, só o endereço do mapa no Google. O Google não deixou o sistema buscar os pontos sozinho, então faça assim:</p>
+          <ol>
+            <li>Clique em <b>Baixar o mapa completo</b>. O Google vai baixar um arquivo <b>.kml</b> com todas as unidades.</li>
+            <li>Depois clique em <b>Importar mapa (KML/KMZ)</b> e escolha esse arquivo que acabou de baixar.</li>
+          </ol>
+          <div className="acoes-cab">
+            <a className="botao primario" href={linkMapa} target="_blank" rel="noreferrer"><Download size={16} /> Baixar o mapa completo</a>
+            <button className="botao fantasma" onClick={() => setLinkMapa(null)}>Fechar</button>
+          </div>
+          <p className="fraco">Se o Google pedir login ou disser que você não tem acesso, entre com a conta que enxerga o mapa. Outra opção: no My Maps, exportar de novo com “Mapa inteiro” e desmarcar “Manter os dados atualizados com o link de rede”.</p>
+        </section>
+      )}
       {estado.unidades.length === 0 && (
         <section className="cartao passo-a-passo">
           <h2><Info size={18} /> Como trazer as unidades (escolha um jeito)</h2>
           <ol>
-            <li><b>Pelo My Maps:</b> no Google My Maps, menu <b>⋮</b> ao lado do nome do mapa → <b>Exportar para KML/KMZ</b> (mapa inteiro) → <b>Importar mapa</b> aqui. Cada camada do mapa vira um distrito.</li>
+            <li><b>Pelo My Maps:</b> no Google My Maps, menu <b>⋮</b> ao lado do nome do mapa → <b>Exportar para KML/KMZ</b> (mapa inteiro, com “Manter os dados atualizados com o link de rede” desmarcado) → <b>Importar mapa</b> aqui. Cada camada do mapa vira um distrito.</li>
             <li><b>Pela planilha:</b> <b>Modelo de unidades</b> → preencha unidade, final do CNPJ, distrito e cidade (latitude/longitude são opcionais) → <b>Importar planilha</b>.</li>
-            <li><b>À mão:</b> depois de importar, use a mira <Crosshair size={13} /> ao lado de cada unidade para acertar a posição no mapa.</li>
+            <li><b>À mão:</b> crie o distrito acima e adicione cada unidade pelo nome e cidade; use a mira <Crosshair size={13} /> para acertar a posição no mapa.</li>
           </ol>
           <p className="fraco">O Google não deixa outro site ler o My Maps sozinho; por isso a exportação é feita uma vez (e de novo só quando o mapa mudar).</p>
         </section>

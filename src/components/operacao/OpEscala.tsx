@@ -9,6 +9,7 @@ import { lerEscalaPlanilha, type EscalaImportada } from '../../lib/operacao/impo
 import { casarUnidade } from '../../lib/operacao/unidades';
 import { converterImportada } from '../../lib/operacao/escala';
 import { ConfigEscala } from './ConfigEscala';
+import type { Aba } from '../Lateral';
 import { canonDistrito } from '../../lib/operacao/pendentes';
 import { SeletorDistrito } from './SeletorDistrito';
 
@@ -20,7 +21,7 @@ const DIAS_IDX = [0, 1, 2, 3, 4, 5, 6] as Dia[];
 interface Importacao { arquivo: string; abas: string[]; aba: string; linhas: Record<string, unknown[][]>; resultado: EscalaImportada }
 
 /** Escala semanal do distrito: importar da planilha, editar na grade ou gerar a partir da demanda. */
-export function OpEscala({ op }: { op: Operacao }) {
+export function OpEscala({ op, onIr }: { op: Operacao; onIr: (a: Aba) => void }) {
   const { estado, atualizar, distrito } = op;
   const [modo, setModo] = useState<'grade' | 'config'>('grade');
   const [distritoImp, setDistritoImp] = useState('');
@@ -236,7 +237,7 @@ export function OpEscala({ op }: { op: Operacao }) {
                 ))}
               </ul>
               {unidades.length === 0
-                ? <p className="aviso-erro">Este distrito ainda não tem unidades. Cadastre em <b>Unidades e mapa</b> para poder criar turnos.</p>
+                ? <p className="aviso-erro">Este distrito ainda não tem unidades. <button className="link-acao" onClick={() => onIr('op-unidades')}>Cadastrar unidades</button> para poder criar turnos.</p>
                 : <NovoTurno unidades={unidades} onAdicionar={(u, tipo) => adicionarTurno(sel.id, celula.dia, u, tipo)} />}
               {erroTurno && <p className="aviso-erro" role="alert">{erroTurno}</p>}
               <button className="link-acao" onClick={() => marcarFolga(sel.id, celula.dia)}>Marcar folga neste dia</button>
@@ -253,7 +254,7 @@ export function OpEscala({ op }: { op: Operacao }) {
       )}
 
       {modo === 'config' && (
-        <ConfigEscala op={op} escala={escala} onGerada={(nova, av) => { salvarEscala(nova); setModo('grade'); setAviso(av); }} />
+        <ConfigEscala op={op} onIr={onIr} escala={escala} onGerada={(nova, av) => { salvarEscala(nova); setModo('grade'); setAviso(av); }} />
       )}
     </div>
   );

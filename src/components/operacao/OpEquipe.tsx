@@ -160,7 +160,7 @@ export function OpEquipe({ op }: { op: Operacao }) {
               {equipe.length === 0 ? <p className="vazio pad">Ninguém neste distrito ainda. Adicione acima ou importe a escala na tela <b>Escala</b>.</p> : (
                 <div className="tabela-rolo">
                   <table className="tabela-equipe">
-                    <thead><tr><th>Nome</th><th>Papel</th><th>Cidade de saída</th><th className="dir">Lugares</th><th>Distrito</th><th /></tr></thead>
+                    <thead><tr><th>Nome</th><th>Papel</th><th>Cidade de saída</th><th className="dir" title="Quantas pessoas o motorista consegue levar de carona no carro, sem contar ele mesmo">Lugares p/ carona</th><th>Distrito</th><th /></tr></thead>
                     <tbody>
                       {equipe.map(a => (
                         <tr key={a.id} className={a.ativo ? '' : 'inativo'}>
@@ -188,7 +188,7 @@ export function OpEquipe({ op }: { op: Operacao }) {
                             </div>
                           </td>
                           <td className="dir">{a.papel === 'motorista' ? (
-                            <input className="num-curto" type="number" min={0} max={8} value={a.lugares ?? 4} onChange={e => alterar(a.id, { lugares: Math.min(8, Math.max(0, Math.round(Number(e.target.value) || 0))) })} aria-label="Lugares livres" />
+                            <input className="num-curto" type="number" min={0} max={8} value={a.lugares ?? 4} onChange={e => alterar(a.id, { lugares: Math.min(8, Math.max(0, Math.round(Number(e.target.value) || 0))) })} aria-label="Lugares para carona" title="Quantas pessoas este motorista leva de carona (sem contar ele)" />
                           ) : <span className="fraco">—</span>}</td>
                           <td>
                             <select value={a.distrito} aria-label="Distrito" onChange={e => {

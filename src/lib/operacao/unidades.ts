@@ -257,3 +257,18 @@ export function montarUnidades(p: {
   }
   return { unidades, semLocal };
 }
+
+/**
+ * Procura a MESMA unidade no cadastro, sem semelhança aproximada: nome (ou apelido) idêntico depois de
+ * normalizar, ou mesmo final de CNPJ com nome compatível. Usado ao importar a planilha de unidades e ao
+ * cadastrar à mão, onde "Unidade 1" e "Unidade 2" são unidades diferentes.
+ */
+export function acharUnidadeExata(nome: string, cnpj: string | undefined, unidades: Unidade[]): Unidade | null {
+  const alvo = normalizarNome(nome);
+  const igual = unidades.find(u => [u.nome, ...u.apelidos].some(n => normalizarNome(n) === alvo));
+  if (igual) return igual;
+  const sufixo = cnpj ? sufixoCnpj(cnpj) : undefined;
+  if (!sufixo) return null;
+  const mesmoCnpj = unidades.filter(u => u.cnpjSufixo === sufixo);
+  return mesmoCnpj.find(u => casarUnidade(`${nome} ${cnpj}`, [u])) ?? null;
+}

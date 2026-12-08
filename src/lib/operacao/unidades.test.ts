@@ -132,3 +132,15 @@ describe('montarUnidades', () => {
     expect(r3.unidades.map((x) => x.id)).toEqual(['u-frasson', 'u-frasson-2']);
   });
 });
+
+describe('acharUnidadeExata', () => {
+  it('não junta unidades de nomes parecidos', async () => {
+    const { acharUnidadeExata } = await import('./unidades');
+    const lista: Unidade[] = [{ id: 'u1', nome: 'UNIDADE TESTE 1 - Nova Prata', distrito: 'D', apelidos: [] }, { id: 'u2', nome: 'Copercampos', cnpjSufixo: '008953', distrito: 'D', apelidos: ['COPERCAMPOS 89-53'] }];
+    expect(acharUnidadeExata('UNIDADE TESTE 2 - Veranópolis', undefined, lista)).toBeNull();
+    expect(acharUnidadeExata('unidade teste 1 - nova prata', undefined, lista)?.id).toBe('u1');
+    expect(acharUnidadeExata('Copercampos 89-53', undefined, lista)?.id).toBe('u2');
+    expect(acharUnidadeExata('Copercampos Filial', '0089-53', lista)?.id).toBe('u2');
+    expect(acharUnidadeExata('Copercampos Filial', '0082-87', lista)).toBeNull();
+  });
+});
