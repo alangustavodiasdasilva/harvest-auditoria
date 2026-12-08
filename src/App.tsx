@@ -2,6 +2,7 @@ import { useState, type DragEvent } from 'react';
 
 import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, Users, X, Calendar, Clock, ClipboardType, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search } from 'lucide-react';
 import './App.css';
+import { BarrasHora, Medidor } from './Graficos';
 import type { Alerta, Carga, Entidade, ResultadoComparativo } from './lib/tipos';
 import { analisarLinhas, compararAcumulado, lerLinhas, validarPlanilhaCargas } from './lib/planilha';
 
@@ -173,6 +174,14 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
     pesoAuditado: acc.pesoAuditado + curr.pesoAuditadoTotal,
   }), { cargas: 0, peso: 0, declaradas: 0, positivas: 0, negativas: 0, participantes: 0, outros: 0, pesoAuditado: 0 });
 
+  const temDados = dataProdutores.length > 0 || dataFiliais.length > 0;
+  // dados dos gráficos do resumo
+  const pesoTestado = dataFiliais.reduce((s, f) => s + f.pesoPositivas + f.pesoNegativas + f.pesoDeclaradas, 0);
+  const pesoPositivo = dataFiliais.reduce((s, f) => s + f.pesoPositivas, 0);
+  const pctPositiva = pesoTestado > 0 ? Math.round((pesoPositivo / pesoTestado) * 100) : 0;
+  const horasGerais: Record<number, number> = {};
+  for (const f of dataFiliais) for (const h in f.horasCount) horasGerais[h] = (horasGerais[h] || 0) + f.horasCount[h];
+
   const renderMiniTable = (cargas: CargaDetalhe[]) => (
     <div className="table-wrapper" >
       <table className="loads-table inline-mini-table">
@@ -241,7 +250,13 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
 
   return (
     <div className="container">
-      <header className="header">
+      <header className={`header ${temDados ? 'compacto' : ''}`}>
+        <div className="marca">
+          <span className="marca-icone" aria-hidden="true">
+            <svg viewBox="0 0 30 30" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M15 26V6M15 11l-5-4M15 11l5-4M15 16l-5-4M15 16l5-4M15 21l-5-4M15 21l5-4" /></svg>
+          </span>
+          <span className="marca-nome">Harvest<i>.</i></span>
+        </div>
         <div className="gradient-badge">Painel de Segurança e Qualidade</div>
         <h1>Análise Integrada de Cargas</h1>
         <p>Visão de segurança corporativa cruzando dados em tempo real para detectar quebras operacionais.</p>
@@ -360,6 +375,16 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <span className="stat-label">Positivas</span>
                       <span className="stat-value text-green">{formatNumber(globalTotais.positivas)}</span>
                     </div>
+                  </div>
+                </div>
+                <div className="painel-graficos">
+                  <div className="grafico-cartao">
+                    <span className="grafico-titulo">Taxa de positivas</span>
+                    <Medidor pct={pctPositiva} rotulo="do peso testado" />
+                  </div>
+                  <div className="grafico-cartao largo">
+                    <span className="grafico-titulo">Cargas por hora do dia</span>
+                    <BarrasHora contagem={horasGerais} />
                   </div>
                 </div>
                 <div className="toolbar">
