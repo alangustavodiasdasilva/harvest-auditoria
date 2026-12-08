@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Download, Lightbulb, Lock, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { Medidor } from './Graficos';
 import { ROTULO_SEVERIDADE, type RelatorioAgente, type Severidade } from './lib/agente';
-import { exportarCargas, nomeSeguro } from './lib/planilha';
+import { nomeSeguro } from './lib/planilha';
+import { exportarCargasRel, exportarRelatorioAgente } from './lib/relatorios';
 import type { Carga } from './lib/tipos';
 
 const n = (v: number) => new Intl.NumberFormat('pt-BR').format(v);
@@ -12,10 +13,11 @@ const SEVERIDADES: Severidade[] = ['critica', 'alta', 'media', 'baixa'];
 interface Props {
   relatorio: RelatorioAgente;
   tabela: (cargas: Carga[]) => ReactNode;
+  arquivo: string;
 }
 
 /** Aba do agente verificador: nota da planilha, conferências feitas e achados. */
-export function Agente({ relatorio, tabela }: Props) {
+export function Agente({ relatorio, tabela, arquivo }: Props) {
   const [aberto, setAberto] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<Severidade | 'todas'>('todas');
   const { nota, situacao, achados, verificacoes } = relatorio;
@@ -52,6 +54,9 @@ export function Agente({ relatorio, tabela }: Props) {
               );
             })}
           </div>
+          <button className="upload-mini botao-relatorio" onClick={() => exportarRelatorioAgente(relatorio, arquivo, `relatorio_agente_${nomeSeguro(arquivo.replace(/\.xlsx?$/i, ''))}.xlsx`)}>
+            <Download size={17} /> Baixar relatório completo (.xlsx)
+          </button>
           <span className="agente-lgpd"><Lock size={13} /> A conferência roda neste navegador. Nenhum dado da planilha é enviado ou salvo.</span>
         </div>
         <ul className="agente-conferencias" aria-label="Conferências feitas">
@@ -94,7 +99,7 @@ export function Agente({ relatorio, tabela }: Props) {
                     <button className="btn-outline" aria-expanded={expandido} onClick={() => setAberto(expandido ? null : a.id)}>
                       <ChevronDown size={16} className={expandido ? 'virado' : ''} /> {expandido ? 'Ocultar cargas' : 'Ver cargas'}
                     </button>
-                    <button className="btn-outline" onClick={() => exportarCargas(a.cargas, `agente_${nomeSeguro(a.titulo)}.xlsx`, 'Achado')}>
+                    <button className="btn-outline" onClick={() => exportarCargasRel(a.cargas, `agente_${nomeSeguro(a.titulo)}.xlsx`, 'Achado')}>
                       <Download size={16} /> Baixar (.xlsx)
                     </button>
                   </div>

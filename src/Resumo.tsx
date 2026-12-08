@@ -42,10 +42,10 @@ export function Resumo({ cargas, filiais, produtores, relatorio, onAbrirAgente }
 
   const fatias = [
     { rotulo: 'Positivas', valor: cont.positiva, cor: 'var(--lima)' },
-    { rotulo: 'Declaradas', valor: cont.declarada, cor: 'rgba(238, 244, 234, 0.82)' },
+    { rotulo: 'Declaradas', valor: cont.declarada, cor: 'rgba(var(--texto-rgb), 0.82)' },
     { rotulo: 'Negativas', valor: cont.negativa, cor: 'var(--perigo)' },
     { rotulo: 'Participantes', valor: cont.participante, cor: 'var(--info)' },
-    { rotulo: 'Sem teste', valor: cont.outro, cor: 'rgba(238, 244, 234, 0.3)' },
+    { rotulo: 'Sem teste', valor: cont.outro, cor: 'rgba(var(--texto-rgb), 0.3)' },
   ].filter(f => f.valor > 0 || f.rotulo === 'Positivas' || f.rotulo === 'Negativas' || f.rotulo === 'Declaradas');
 
   const destaque = relatorio.achados.slice(0, 4);

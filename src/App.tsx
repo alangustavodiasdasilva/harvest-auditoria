@@ -1,13 +1,17 @@
-import { useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 
-import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, ClipboardType, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw } from 'lucide-react';
+import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, ClipboardType, Building2, EyeOff, Eye, ShieldAlert, Hash, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download, Waves, Leaf } from 'lucide-react';
 import './App.css';
 import { Composicao } from './Graficos';
 import { Resumo } from './Resumo';
 import { Agente } from './Agente';
 import { verificarCargas } from './lib/agente';
 import type { Alerta, Carga, Entidade, ResultadoComparativo } from './lib/tipos';
-import { analisarLinhas, compararAcumulado, lerLinhas, validarPlanilhaCargas } from './lib/planilha';
+import { analisarLinhas, compararAcumulado, exportarComparativo, lerLinhas, nomeSeguro, validarPlanilhaCargas } from './lib/planilha';
+import { exportarAlertas, exportarCargasRel, exportarExtrato, exportarResumo } from './lib/relatorios';
+
+type Tema = 'verde' | 'mar';
+const temaSalvo = (): Tema => { try { return localStorage.getItem('harvest.tema') === 'mar' ? 'mar' : 'verde'; } catch { return 'verde'; } };
 
 // nomes usados no restante do arquivo
 type CargaDetalhe = Carga;
@@ -29,6 +33,17 @@ const [sortBy, setSortBy] = useState('padrao');
 
 const [activeTab, setActiveTab] = useState<'produtor' | 'filial' | 'auditoria' | 'comparativo' | 'agente'>('filial');
 const [arquivo, setArquivo] = useState('');
+// só a preferência de cor fica guardada no navegador; dados da planilha nunca
+const [tema, setTema] = useState<Tema>(temaSalvo);
+useEffect(() => {
+  document.documentElement.dataset.tema = tema;
+  try { localStorage.setItem('harvest.tema', tema); } catch { /* navegador sem armazenamento */ }
+}, [tema]);
+const botaoTema = (
+  <button className="btn-outline botao-tema" onClick={() => setTema(tema === 'mar' ? 'verde' : 'mar')} title={tema === 'mar' ? 'Trocar para o tema verde' : 'Trocar para o tema azul-marinho'}>
+    {tema === 'mar' ? <Leaf size={15} /> : <Waves size={15} />} <span>{tema === 'mar' ? 'Tema verde' : 'Tema mar'}</span>
+  </button>
+);
 const [selectedEntity, setSelectedEntity] = useState<EntityData | null>(null);
 
 // Estados para o Comparativo
@@ -260,10 +275,12 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
           <div className="barra-arquivo">
             <span className="etiqueta arquivo" title={arquivo}><FileSpreadsheet size={14} /> <span>{arquivo}</span></span>
             <span className="etiqueta lgpd" title="A planilha é lida neste navegador. Nada é enviado nem salvo."><Lock size={13} /> <span>Dados só neste navegador</span></span>
-            <button className="btn-outline" onClick={reiniciar}><RefreshCw size={15} /> Subir outra</button>
+            {botaoTema}
+            <button className="btn-outline" onClick={reiniciar}><RefreshCw size={15} /> <span>Subir outra</span></button>
           </div>
         ) : (
           <>
+            <div className="inicio-tema">{botaoTema}</div>
             <div className="gradient-badge">Painel de Segurança e Qualidade</div>
             <h1>Análise Integrada <em>de Cargas</em></h1>
             <p>Importe a planilha de acompanhamento e veja filiais, produtores, divergências de testagem e as falhas que o agente verificador encontrar.</p>
@@ -319,13 +336,18 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
           {(activeTab === 'produtor' || activeTab === 'filial') && (
             <Resumo cargas={allCargas} filiais={dataFiliais} produtores={dataProdutores} relatorio={relatorio} onAbrirAgente={() => setActiveTab('agente')} />
           )}
-          {activeTab === 'agente' && <Agente relatorio={relatorio} tabela={renderMiniTable} />}
+          {activeTab === 'agente' && <Agente relatorio={relatorio} tabela={renderMiniTable} arquivo={arquivo} />}
 
           {activeTab !== 'agente' && <div className="dashboard-header glass-panel">
             {activeTab === 'auditoria' && (
               <div className="auditoria-header">
                 <h2>Painel de Auditoria Investigativa</h2>
                 <p>Aqui o algoritmo cruza quebras de rotina, rastreio de placas e furos de documentos em um espaço contínuo para apontar desvios operacionais ou divergências de testagem.</p>
+                {alertasCriticos.length > 0 && (
+                  <button className="btn-outline botao-baixar" onClick={() => exportarAlertas(alertasCriticos, `divergencias_${nomeSeguro(arquivo.replace(/\.xlsx?$/i, ''))}.xlsx`)}>
+                    <Download size={16} /> Baixar divergências (.xlsx)
+                  </button>
+                )}
               </div>
             )}
 
@@ -360,6 +382,10 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <option value="auditado">Maior Volume Auditado</option>
                       <option value="cargas">Maior Lotações Totais</option>
                     </select>
+                    <button className="btn-outline botao-baixar" title="Baixa o resumo do que está na tela, com linha de total"
+                      onClick={() => exportarResumo(filteredData, activeTab === 'filial' ? 'filial' : 'produtor', `resumo_${activeTab === 'filial' ? 'filiais' : 'produtores'}.xlsx`)}>
+                      <Download size={16} /> Baixar resumo
+                    </button>
                     {(searchTerm !== '' || sortBy !== 'padrao') && (
                       <button className="btn-outline clear-filter-btn" onClick={() => { setSearchTerm(''); setSortBy('padrao'); }}>
                         <X size={16} className="x-icon-clear" />
@@ -386,14 +412,14 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                   >
                     <div className="card-header">
                       <div className="produtor-info">
-                        {entity.testadasNegativas > 0 && <span className={`etiqueta estado ${hasAlert && activeTab === 'produtor' ? 'sev-critica' : 'sev-media'}`}>{entity.testadasNegativas} neg.</span>}
                         <div className="avatar">
                           {activeTab === 'produtor' ? <User size={20} /> : <Building2 size={20} />}
                         </div>
-                        <h3>
-                          {entity.nome.split(' (')[0]}
-                          {entity.cnpj && activeTab === 'filial' && <div className="cnpj-badge"><Hash size={10} /> {entity.cnpj}</div>}
+                        <h3 title={entity.nome.split(' (')[0]}>
+                          <span className="nome-ent">{entity.nome.split(' (')[0]}</span>
+                          <div className="cnpj-badge">{entity.cnpj ? <><Hash size={10} /> {entity.cnpj}</> : '\u00a0'}</div>
                         </h3>
+                        {entity.testadasNegativas > 0 && <span className={`etiqueta estado ${hasAlert && activeTab === 'produtor' ? 'sev-critica' : 'sev-media'}`}>{entity.testadasNegativas} neg.</span>}
                       </div>
                       <div className="unidades-tags">
                         {entity.subitems.slice(0, 2).map((item, i) => (
@@ -436,29 +462,25 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                           <span className="vol-label">Peso Auditado</span>
                           <span className="vol-val text-cyan">{formatNumber(entity.pesoAuditadoTotal)} <small>kg</small></span>
                         </div>
-                        {entity.pesoAuditadoTotal > 0 && Math.abs(entity.pesoTotalEntregue - entity.pesoAuditadoTotal) > 1 && (
-                          <>
-                            <div className="vol-divider"></div>
-                            <div className="vol-item">
-                              <span className="vol-label">Diferença</span>
-                              <span className={`vol-val ${entity.pesoTotalEntregue > entity.pesoAuditadoTotal ? 'text-red' : 'text-green'}`}>
-                                {formatNumber(entity.pesoTotalEntregue - entity.pesoAuditadoTotal)} <small>kg</small>
-                              </span>
-                            </div>
-                          </>
-                        )}
+                        <div className="vol-divider"></div>
+                        <div className="vol-item">
+                          <span className="vol-label">Diferença</span>
+                          {entity.pesoAuditadoTotal > 0 && Math.abs(entity.pesoTotalEntregue - entity.pesoAuditadoTotal) > 1 ? (
+                            <span className={`vol-val ${entity.pesoTotalEntregue > entity.pesoAuditadoTotal ? 'text-red' : 'text-green'}`}>
+                              {formatNumber(entity.pesoTotalEntregue - entity.pesoAuditadoTotal)} <small>kg</small>
+                            </span>
+                          ) : <span className="vol-val vol-nulo">—</span>}
+                        </div>
                       </div>
 
-                      {entity.horarioPico !== 'N/D' && (
-                        <div className="pico-alert">
-                          <Clock size={16} className="text-orange" />
-                          <strong>Horário de Pico:</strong> {entity.horarioPico}
-                        </div>
-                      )}
+                      <div className={`pico-alert ${entity.horarioPico === 'N/D' ? 'sem-pico' : ''}`}>
+                        <Clock size={16} className="text-orange" />
+                        <strong>Horário de Pico:</strong> {entity.horarioPico === 'N/D' ? 'sem horário' : entity.horarioPico}
+                      </div>
 
                       <Composicao fatias={[
                         { rotulo: 'Positivas', valor: entity.pesoPositivas, cor: 'var(--lima)' },
-                        { rotulo: 'Declaradas', valor: entity.pesoDeclaradas, cor: 'rgba(238, 244, 234, 0.7)' },
+                        { rotulo: 'Declaradas', valor: entity.pesoDeclaradas, cor: 'rgba(var(--texto-rgb), 0.7)' },
                         { rotulo: 'Negativas', valor: entity.pesoNegativas, cor: 'var(--perigo)' },
                       ]} />
 
@@ -466,28 +488,28 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                         <div className="result-pill gray">
                           <span className="r-label">Declarada</span>
                           <span className="r-val flex-column-center">
-                            {formatNumber(entity.pesoDeclaradas)} kg
-                            <small className="peso-small">({entity.declaradas} un)</small>
+                            <b>{formatNumber(entity.pesoDeclaradas)}</b>
+                            <small className="peso-small">kg · {entity.declaradas} un</small>
                           </span>
                         </div>
                         {(entity.participantes > 0 || globalTotais.participantes > 0) && (
                           <div className="result-pill blue">
-                            <span className="r-label">Participante</span>
-                            <span className="r-val">{entity.participantes}</span>
+                            <span className="r-label">Particip.</span>
+                            <span className="r-val flex-column-center"><b>{entity.participantes}</b><small className="peso-small">cargas</small></span>
                           </div>
                         )}
                         <div className="result-pill red">
                           <span className="r-label">Negativas</span>
                           <span className="r-val flex-column-center">
-                            {formatNumber(entity.pesoNegativas)} kg
-                            <small className="peso-small">({entity.testadasNegativas} un)</small>
+                            <b>{formatNumber(entity.pesoNegativas)}</b>
+                            <small className="peso-small">kg · {entity.testadasNegativas} un</small>
                           </span>
                         </div>
                         <div className="result-pill green">
                           <span className="r-label">Positivas</span>
                           <span className="r-val flex-column-center">
-                            {formatNumber(entity.pesoPositivas)} kg
-                            <small className="peso-small">({entity.testadasPositivas} un)</small>
+                            <b>{formatNumber(entity.pesoPositivas)}</b>
+                            <small className="peso-small">kg · {entity.testadasPositivas} un</small>
                           </span>
                         </div>
                       </div>
@@ -529,6 +551,10 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <div className="al-header">
                         {alerta.nivel === 'CRITICO' ? <ShieldAlert size={28} className="al-icon-red" /> : <AlertTriangle size={28} className="al-icon-orange" />}
                         <h3>{tituloAlerta(alerta)}</h3>
+                        <button className="botao-seta" title="Baixar as cargas deste alerta (.xlsx)" aria-label="Baixar as cargas deste alerta"
+                          onClick={() => exportarCargasRel(alerta.cargasEnvolvidas, `alerta_${nomeSeguro(alerta.produtor)}.xlsx`, 'Cargas do alerta')}>
+                          <Download size={17} />
+                        </button>
                       </div>
                       <div className="al-body">
                         <p>{alerta.descricao}</p>
@@ -653,6 +679,9 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <div className="results-title">
                         <h3>Resultados da Auditoria</h3>
                         <button className="btn-text" onClick={() => setComparativoResult([])}>Recomeçar</button>
+                        <button className="btn-outline botao-baixar" onClick={() => exportarComparativo(comparativoResult, 'comparativo_auditado_x_acumulado.xlsx')}>
+                          <Download size={16} /> Baixar resultado
+                        </button>
                       </div>
 
                       <div className="table-search-box">
@@ -796,9 +825,14 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                 </h2>
                 <span>Extrato detalhado de cargas ({selectedEntity.tipo === 'filial' ? 'Visão Filial PDR' : 'Visão Produtor'})</span>
               </div>
-              <button className="close-btn" title="Fechar extrato" onClick={() => setSelectedEntity(null)}>
-                <X size={24} />
-              </button>
+              <div className="modal-acoes">
+                <button className="btn-outline botao-baixar" onClick={() => exportarExtrato(selectedEntity, `extrato_${nomeSeguro(selectedEntity.nome.split(' (')[0])}.xlsx`)}>
+                  <Download size={16} /> <span>Baixar extrato</span>
+                </button>
+                <button className="close-btn" title="Fechar extrato" onClick={() => setSelectedEntity(null)}>
+                  <X size={24} />
+                </button>
+              </div>
             </div>
 
             <div className="modal-body">
