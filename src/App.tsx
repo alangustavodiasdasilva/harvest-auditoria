@@ -716,8 +716,8 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                               {alerta.forca === 'forte' ? 'Indício forte' : alerta.forca === 'media' ? 'Indício médio' : 'Indício fraco'}
                             </span>
                             <span className="pontos" aria-label="Sequência dos resultados no tempo">
-                              {alerta.cargasEnvolvidas.slice(0, 24).map((c, k) => <i key={k} className={c.classe} title={`${c.data} · ${c.resultadoTeste}`} />)}
-                              {alerta.cargasEnvolvidas.length > 24 && <small>+{alerta.cargasEnvolvidas.length - 24}</small>}
+                              {alerta.cargasEnvolvidas.slice(0, 16).map((c, k) => <i key={k} className={c.classe} title={`${c.data} · ${c.resultadoTeste}`} />)}
+                              {alerta.cargasEnvolvidas.length > 16 && <small>+{alerta.cargasEnvolvidas.length - 16}</small>}
                             </span>
                             <span className="al-motivo">{alerta.motivo}</span>
                           </button>

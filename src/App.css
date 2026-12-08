@@ -803,13 +803,16 @@ th[aria-sort="ascending"] .th-ordenar, th[aria-sort="descending"] .th-ordenar { 
 .alerta-box.forca-media { border-color: rgba(255, 211, 107, 0.32); }
 .alerta-box.forca-fraca { border-color: var(--borda); }
 .al-linha { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
-.al-resumo { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(10rem, 1.2fr) auto auto minmax(0, 2fr); align-items: center; gap: 0.9rem; padding: 0.4rem 0.3rem; border: 0; border-radius: 0.9rem; background: transparent; color: var(--texto); text-align: left; cursor: pointer; }
+.al-resumo { flex: 1; min-width: 0; display: grid; grid-template-columns: 1.4rem minmax(0, 22rem) 7.6rem 13rem minmax(0, 1fr); align-items: center; gap: 0.9rem; padding: 0.4rem 0.3rem; border: 0; border-radius: 0.9rem; background: transparent; color: var(--texto); text-align: left; cursor: pointer; }
 .al-resumo:hover { background: rgba(255, 255, 255, 0.05); }
 .al-resumo > svg { color: var(--fraco); transition: transform .2s; }
 .al-nome { display: flex; flex-direction: column; min-width: 0; }
 .al-nome b { font-weight: 500; font-size: 0.98rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-nome small { font-size: 0.72rem; color: var(--fraco); }
-.pontos { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; max-width: 12rem; }
+.pontos { display: flex; align-items: center; flex-wrap: nowrap; gap: 3px; overflow: hidden; }
+.pontos i { flex: none; }
+/* colunas de largura fixa: nome, selo, sequência e motivo começam sempre no mesmo ponto em todas as linhas */
+.al-resumo > .etiqueta { justify-self: start; }
 .pontos i { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: rgba(var(--texto-rgb), 0.5); }
 .pontos i.negativa { background: var(--perigo); } .pontos i.positiva { background: var(--lima); }
 .pontos small { font-size: 0.7rem; color: var(--fraco); margin-left: 2px; }
@@ -834,7 +837,7 @@ th[aria-sort="ascending"] .th-ordenar, th[aria-sort="descending"] .th-ordenar { 
 @media (max-width: 1500px) {
   .indicadores { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .resumo .por-dia { grid-column: span 7; } .resumo .atencao { grid-column: span 5; }
-  .al-resumo { grid-template-columns: auto minmax(8rem, 1fr) auto minmax(0, 1.6fr); } .al-resumo .pontos { display: none; }
+  .al-resumo { grid-template-columns: 1.4rem minmax(0, 16rem) 7.6rem minmax(0, 1fr); } .al-resumo .pontos { display: none; }
 }
 @media (max-width: 1100px) {
   .indicadores { grid-template-columns: repeat(3, minmax(0, 1fr)); }
