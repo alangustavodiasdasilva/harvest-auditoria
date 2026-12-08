@@ -43,7 +43,9 @@ export function PainelComparativo({ filiais, cargas }: { filiais: Entidade[]; ca
       const base = filial === 'TODAS' ? cargas : cargas.filter(c => c.unidade === filial);
       if (base.length === 0) throw new Error('Nenhuma carga encontrada para a filial selecionada.');
       const linhas = await lerLinhas(f);
-      setResultado(compararAcumulado(linhas, base));
+      const r = compararAcumulado(linhas, base);
+      if (!r.length) throw new Error('Não reconheci nenhum romaneio nesta planilha. O acumulado precisa ter uma coluna de romaneio/número do documento (veja o modelo).');
+      setResultado(r);
       setArquivo(f.name);
       setFiltro('TUDO');
     } catch (err) {

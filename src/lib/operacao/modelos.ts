@@ -7,8 +7,8 @@ import { lerNomeComPapel } from './importar';
 export const COLUNAS_EQUIPE = ['Nome', 'Papel (MOTORISTA ou CARONA)', 'Distrito', 'Cidade de saída', 'Lugares no carro', 'Ativo (SIM/NÃO)'];
 export const COLUNAS_UNIDADES = ['Unidade', 'CNPJ (final, ex.: 0089-53)', 'Distrito', 'Cidade', 'Latitude', 'Longitude'];
 
-export interface PessoaPlanilha { nome: string; papel: Papel; distrito: string; cidade?: string; lugares?: number; ativo: boolean; linha: number }
-export interface UnidadePlanilha { nome: string; cnpj?: string; distrito: string; cidade?: string; lat?: number; lng?: number; linha: number }
+export interface PessoaPlanilha { nome: string; papel: Papel; distrito: string; /** false quando a célula veio em branco e foi usado o distrito padrão */ distritoInformado: boolean; cidade?: string; lugares?: number; ativo: boolean; linha: number }
+export interface UnidadePlanilha { nome: string; cnpj?: string; distrito: string; distritoInformado: boolean; cidade?: string; lat?: number; lng?: number; linha: number }
 
 const texto = (v: unknown) => (v === null || v === undefined ? '' : String(v)).replace(/\s+/g, ' ').trim();
 const chave = (v: unknown) => normalizarNome(texto(v));
@@ -72,8 +72,9 @@ export function lerPlanilhaEquipe(linhas: unknown[][], distritoPadrao: string): 
     pessoas.push({
       nome, papel: papel ?? 'carona',
       distrito: (col.distrito !== undefined ? texto(r[col.distrito]) : '') || distritoPadrao,
+      distritoInformado: col.distrito !== undefined && texto(r[col.distrito]) !== '',
       cidade: col.cidade !== undefined ? texto(r[col.cidade]) || undefined : undefined,
-      lugares: papel === 'motorista' ? Math.max(0, Math.round(lugares ?? 4)) : undefined,
+      lugares: papel === 'motorista' ? Math.min(8, Math.max(0, Math.round(lugares ?? 4))) : undefined,
       ativo: col.ativo !== undefined ? !SIM_NAO_FALSO.has(chave(r[col.ativo])) : true,
       linha: i + 1,
     });
@@ -85,7 +86,7 @@ export function lerPlanilhaEquipe(linhas: unknown[][], distritoPadrao: string): 
 export function lerPlanilhaUnidades(linhas: unknown[][], distritoPadrao: string): { unidades: UnidadePlanilha[]; avisos: string[] } {
   const avisos: string[] = [];
   const cab = mapearCabecalho(linhas, {
-    nome: ['UNIDADE', 'NOME', 'FILIAL'], cnpj: ['CNPJ'], distrito: ['DISTRITO', 'REGIAO'], cidade: ['CIDADE', 'MUNICIPIO'],
+    nome: ['UNIDADE', 'FILIAL'], cnpj: ['CNPJ'], distrito: ['DISTRITO', 'REGIAO'], cidade: ['CIDADE', 'MUNICIPIO'],
     lat: ['LATITUDE', 'LAT'], lng: ['LONGITUDE', 'LONG', 'LNG', 'LON'],
   });
   if (!cab) return { unidades: [], avisos: ['Não encontrei a coluna “Unidade”. Use a planilha modelo.'] };
@@ -97,6 +98,7 @@ export function lerPlanilhaUnidades(linhas: unknown[][], distritoPadrao: string)
     if (!nome) continue;
     let lat = col.lat !== undefined ? lerNumero(r[col.lat]) : undefined;
     let lng = col.lng !== undefined ? lerNumero(r[col.lng]) : undefined;
+    if ((lat === undefined) !== (lng === undefined)) avisos.push(`Linha ${i + 1}: ${nome} tem só latitude ou só longitude — ficou sem localização.`);
     if (lat !== undefined && lng !== undefined && (Math.abs(lat) > 90 || Math.abs(lng) > 180)) {
       avisos.push(`Linha ${i + 1}: coordenadas inválidas em ${nome} — marque no mapa.`);
       lat = lng = undefined;
@@ -105,6 +107,7 @@ export function lerPlanilhaUnidades(linhas: unknown[][], distritoPadrao: string)
       nome, linha: i + 1,
       cnpj: col.cnpj !== undefined ? texto(r[col.cnpj]) || undefined : undefined,
       distrito: (col.distrito !== undefined ? texto(r[col.distrito]) : '') || distritoPadrao,
+      distritoInformado: col.distrito !== undefined && texto(r[col.distrito]) !== '',
       cidade: col.cidade !== undefined ? texto(r[col.cidade]) || undefined : undefined,
       lat: lat !== undefined && lng !== undefined ? lat : undefined,
       lng: lat !== undefined && lng !== undefined ? lng : undefined,

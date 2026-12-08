@@ -52,3 +52,33 @@ describe('renomear e apagar distrito', () => {
     expect(e.distritoAtual).toBe('');
   });
 });
+
+describe('limpeza ao excluir ou mover', () => {
+  it('nome de distrito não duplica por maiúsculas ou acento', async () => {
+    const { canonDistrito } = await import('./pendentes');
+    expect(canonDistrito('  nova  prata ', ['Nova Prata'])).toBe('Nova Prata');
+    expect(canonDistrito('LAGOA VERMELHA', ['Lagoa Vermelha', 'Vacaria'])).toBe('Lagoa Vermelha');
+    expect(canonDistrito('Guaporé', ['Nova Prata'])).toBe('Guaporé');
+  });
+  it('excluir pessoa remove os turnos dela', async () => {
+    const { removerAuditor, contarTurnos } = await import('./pendentes');
+    expect(contarTurnos(base, { auditorId: 'c' })).toBe(1);
+    const e = removerAuditor(base, 'c');
+    expect(e.auditores.some(a => a.id === 'c')).toBe(false);
+    expect(e.escalas.A.turnos).toHaveLength(0);
+  });
+  it('excluir unidade remove os turnos nela', async () => {
+    const { removerUnidade, contarTurnos } = await import('./pendentes');
+    expect(contarTurnos(base, { unidadeId: 'u2' })).toBe(1);
+    const e = removerUnidade(base, 'u2');
+    expect(e.unidades.map(u => u.id)).toEqual(['u1', 'u3']);
+    expect(e.escalas.A.turnos).toHaveLength(0);
+  });
+  it('mudar a pessoa de distrito leva os turnos junto', async () => {
+    const { moverAuditor } = await import('./pendentes');
+    const e = moverAuditor(base, 'c', 'B');
+    expect(e.auditores.find(a => a.id === 'c')!.distrito).toBe('B');
+    expect(e.escalas.A.turnos).toHaveLength(0);
+    expect(e.escalas.B.turnos.map(t => t.id)).toEqual(['t1']);
+  });
+});

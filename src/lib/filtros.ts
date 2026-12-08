@@ -19,8 +19,10 @@ export const temFiltro = (f: Filtros) => Boolean(f.de || f.ate || f.filial);
 
 export function filtrarCargas(cargas: Carga[], f: Filtros): Carga[] {
   if (!temFiltro(f)) return cargas;
-  const de = f.de ? diaLocal(f.de) : -Infinity;
-  const ate = f.ate ? diaLocal(f.ate, true) : Infinity;
+  // se o período vier invertido (De depois de Até), considera o intervalo entre as duas datas
+  const [ini, fim] = f.de && f.ate && f.de > f.ate ? [f.ate, f.de] : [f.de, f.ate];
+  const de = ini ? diaLocal(ini) : -Infinity;
+  const ate = fim ? diaLocal(fim, true) : Infinity;
   const porData = Boolean(f.de || f.ate);
   return cargas.filter(c =>
     (!f.filial || c.unidade === f.filial) &&

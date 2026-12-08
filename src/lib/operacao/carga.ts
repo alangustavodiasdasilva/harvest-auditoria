@@ -65,13 +65,10 @@ export function demandasDaCarga(c: CargaSemanal, unidades: Unidade[], modulos: R
     if (c.modo === 'distrito') {
       const { modulos: n, sobra } = modulosDeHoras(c.distrito[tipo] ?? 0, m);
       if (sobra) avisos.push(`${m.rotulo}: ${sobra}h não fecham um módulo de ${m.horas}h e foram ignoradas.`);
-      // percorre (dia, unidade) em rodízio: cada dia recebe uma parte, e dentro do dia as unidades se revezam
-      for (let i = 0; i < n; i++) {
-        const dia = dias[i % dias.length];
-        const rodada = Math.floor(i / dias.length);
-        const u = lista[(rodada + dias.indexOf(dia)) % lista.length];
-        somar(u.id, dia, tipo);
-      }
+      // rodízio independente de dias e de unidades: o módulo i vai para o dia i e a unidade i (em círculo),
+      // então todos os dias e todas as unidades recebem a sua parte antes de alguém repetir
+      for (let i = 0; i < n; i++) somar(lista[i % lista.length].id, dias[i % dias.length], tipo);
+      if (n > 0 && n < lista.length) avisos.push(`${m.rotulo}: ${n} módulo(s) para ${lista.length} unidades — ${lista.length - n} unidade(s) ficam sem este módulo. Use “Por unidade” para escolher quais.`);
     } else {
       for (const u of lista) {
         const { modulos: n, sobra } = modulosDeHoras(c.unidades[u.id]?.[tipo] ?? 0, m);

@@ -13,9 +13,11 @@ import type { Aba } from '../Lateral';
 
 const DIAS_IDX = [0, 1, 2, 3, 4, 5, 6] as Dia[];
 const PERIODOS: { id: Periodo | 'todos'; rotulo: string }[] = [
-  { id: 'todos', rotulo: 'Dia inteiro' }, { id: 'manha', rotulo: 'Ida (manhã)' }, { id: 'almoco', rotulo: 'Almoço / troca' }, { id: 'noite', rotulo: 'Volta (noite)' },
+  { id: 'todos', rotulo: 'Dia inteiro' }, { id: 'manha', rotulo: 'Manhã' }, { id: 'almoco', rotulo: 'Almoço / troca' }, { id: 'noite', rotulo: 'Noite' },
 ];
-const ROTULO_PERIODO: Record<Periodo, string> = { manha: 'Ida', almoco: 'Almoço', noite: 'Volta' };
+const ROTULO_PERIODO: Record<Periodo, string> = { manha: 'Manhã', almoco: 'Almoço', noite: 'Noite' };
+/** Pendências que são falta de cadastro (já resumidas no aviso do topo), não falta de motorista. */
+const ehCadastro = (motivo: string) => /sem cidade|sem localização|apagada do cadastro/i.test(motivo);
 
 function textoParada(p: Parada, nome: (id: string) => string) {
   const quem = p.pessoas.map(nome).join(', ');
@@ -53,7 +55,9 @@ export function OpRotas({ op, onIr }: { op: Operacao; onIr: (a: Aba) => void }) 
   const visiveis = destaque ? itinerarios.filter(i => i.motoristaId === destaque) : itinerarios;
   const cor = (motoristaId: string) => CORES_ROTA[Math.max(0, itinerarios.findIndex(i => i.motoristaId === motoristaId)) % CORES_ROTA.length];
   const caronas = (plano?.caronas ?? []).filter(c => periodo === 'todos' || c.periodo === periodo).sort((a, b) => a.hora - b.hora);
-  const pendencias = (plano?.pendencias ?? []).filter(p => periodo === 'todos' || p.periodo === periodo);
+  const todasPend = plano?.pendencias ?? [];
+  const porCadastro = todasPend.filter(p => ehCadastro(p.motivo)).length;
+  const pendencias = todasPend.filter(p => !ehCadastro(p.motivo) && (periodo === 'todos' || p.periodo === periodo));
   const km = itinerarios.reduce((s, i) => s + i.kmTotal, 0);
   const sit = situacaoDistrito(estado, distrito);
 
@@ -93,11 +97,13 @@ export function OpRotas({ op, onIr }: { op: Operacao; onIr: (a: Aba) => void }) 
         </section>
       ) : (
         <>
-          {(sit.escaladosSemCidade.length > 0 || sit.unidadesEscalaSemLocal.length > 0 || sit.motoristas === 0) && (
+          {(sit.escaladosSemCidade.length > 0 || sit.unidadesEscalaSemLocal.length > 0 || sit.motoristas === 0 || sit.escaladosInativos.length > 0) && (
             <div className="faixa-aviso destaque" role="status">
               <div>
                 <b>Faltam cadastros para fechar as rotas:</b>
                 <ul className="lista-faltas">
+                  {sit.escaladosInativos.length > 0 && <li>{sit.escaladosInativos.length} pessoa(s) inativa(s) com turno na escala ficam fora das rotas ({sit.escaladosInativos.slice(0, 4).join(', ')}{sit.escaladosInativos.length > 4 ? '…' : ''}). <button className="link-acao" onClick={() => onIr('op-equipe')}>Abrir Equipe</button></li>}
+                  {porCadastro > 0 && <li>{porCadastro} deslocamento(s) deste dia não foram calculados por causa desses cadastros.</li>}
                   {sit.motoristas === 0 && <li>Nenhum motorista ativo no distrito. <button className="link-acao" onClick={() => onIr('op-equipe')}>Abrir Equipe</button></li>}
                   {sit.escaladosSemCidade.length > 0 && <li>{sit.escaladosSemCidade.length} pessoa(s) escalada(s) sem cidade no mapa ({sit.escaladosSemCidade.slice(0, 4).join(', ')}{sit.escaladosSemCidade.length > 4 ? '…' : ''}). <button className="link-acao" onClick={() => onIr('op-equipe')}>Abrir Equipe</button></li>}
                   {sit.unidadesEscalaSemLocal.length > 0 && <li>{sit.unidadesEscalaSemLocal.length} unidade(s) da escala sem localização ({sit.unidadesEscalaSemLocal.slice(0, 4).join(', ')}{sit.unidadesEscalaSemLocal.length > 4 ? '…' : ''}). <button className="link-acao" onClick={() => onIr('op-unidades')}>Abrir Unidades</button></li>}
@@ -117,7 +123,7 @@ export function OpRotas({ op, onIr }: { op: Operacao; onIr: (a: Aba) => void }) 
             <div className="kpi"><span className="kpi-rot">Pessoas em turno</span><span className="kpi-val num">{new Set(turnosDia.map(t => t.auditorId)).size}</span><span className="kpi-sub">{turnosDia.length} turnos</span></div>
             <div className="kpi"><span className="kpi-rot">Motoristas rodando</span><span className="kpi-val num">{itinerarios.length}</span><span className="kpi-sub">{km.toLocaleString('pt-BR', { maximumFractionDigits: 0 })} km estimados</span></div>
             <div className="kpi ok"><span className="kpi-rot">Caronas organizadas</span><span className="kpi-val num">{plano?.caronas.length ?? 0}</span><span className="kpi-sub">deslocamentos cobertos</span></div>
-            <div className={`kpi ${plano?.pendencias.length ? 'alerta' : ''}`}><span className="kpi-rot">Sem carona</span><span className="kpi-val num">{plano?.pendencias.length ?? 0}</span><span className="kpi-sub">precisam de ajuste</span></div>
+            <div className={`kpi ${plano?.pendencias.length ? 'alerta' : ''}`}><span className="kpi-rot">Sem carona</span><span className="kpi-val num">{todasPend.length}</span><span className="kpi-sub">{porCadastro ? `${porCadastro} por falta de cadastro` : 'precisam de ajuste'}</span></div>
           </section>
 
           <div className="alternar periodo" role="group" aria-label="Período">
@@ -130,17 +136,6 @@ export function OpRotas({ op, onIr }: { op: Operacao; onIr: (a: Aba) => void }) 
             </section>
 
             <div className="pilha">
-              {pendencias.length > 0 && (
-                <section className="cartao alerta-bloco">
-                  <h2><AlertTriangle size={16} /> Sem carona ({pendencias.length})</h2>
-                  <ul className="lista-pendencias">
-                    {pendencias.map((p, i) => (
-                      <li key={i}><strong>{nome(p.auditorId)}</strong> · {ROTULO_PERIODO[p.periodo]}: {p.de} <ArrowRight size={12} /> {p.para}<span className="sub">{p.motivo}</span></li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
               <section className="cartao">
                 <div className="cartao-cab"><h2>Quem leva quem</h2><span className="fraco">{caronas.length} deslocamentos</span></div>
                 {caronas.length === 0 ? <p className="vazio">Nenhuma carona neste período.</p> : (
@@ -160,7 +155,7 @@ export function OpRotas({ op, onIr }: { op: Operacao; onIr: (a: Aba) => void }) 
                 <div className="cartao-cab"><h2>Roteiro dos motoristas</h2>{destaque && <button className="link-acao" onClick={() => setDestaque(null)}>Mostrar todos</button>}</div>
                 {itinerarios.length === 0 ? <p className="vazio">Nenhum motorista com turno neste dia.</p> : itinerarios.map(it => (
                   <details key={it.motoristaId} className="roteiro" open={destaque === it.motoristaId} style={{ ['--cor' as string]: cor(it.motoristaId) }}>
-                    <summary onClick={() => setDestaque(destaque === it.motoristaId ? null : it.motoristaId)}>
+                    <summary onClick={ev => { ev.preventDefault(); setDestaque(destaque === it.motoristaId ? null : it.motoristaId); }}>
                       <span className="roteiro-cor" /> <b>{nome(it.motoristaId)}</b>
                       <span className="fraco num">{it.kmTotal.toLocaleString('pt-BR')} km · {it.trechos.reduce((s, t) => s + t.paradas.filter(p => p.tipo === 'embarque').length, 0)} embarques</span>
                     </summary>
@@ -177,6 +172,17 @@ export function OpRotas({ op, onIr }: { op: Operacao; onIr: (a: Aba) => void }) 
                   </details>
                 ))}
               </section>
+              {pendencias.length > 0 && (
+                <section className="cartao alerta-bloco">
+                  <h2><AlertTriangle size={16} /> Sem motorista disponível ({pendencias.length})</h2>
+                  <ul className="lista-pendencias">
+                    {pendencias.map((p, i) => (
+                      <li key={i}><strong>{nome(p.auditorId)}</strong> · {ROTULO_PERIODO[p.periodo]}: {p.de} <ArrowRight size={12} /> {p.para}<span className="sub">{p.motivo}</span></li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
             </div>
           </div>
         </>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Crosshair, Download, FileSpreadsheet, FileUp, Info, Plus, Search, Trash2 } from 'lucide-react';
 import type { Operacao } from '../../hooks/useOperacao';
 import type { IndicadorUnidade } from '../../lib/operacao/cores';
@@ -7,6 +7,7 @@ import { lerArquivoMapa } from '../../lib/operacao/kml';
 import { casarUnidade, idUnidade, montarUnidades, sufixoCnpj } from '../../lib/operacao/unidades';
 import { baixarModelo, lerPlanilhaUnidades, lerPrimeiraAba } from '../../lib/operacao/modelos';
 import { centro, localizarCidade, localizarCidades } from '../../lib/operacao/estado';
+import { canonDistrito, contarTurnos, removerUnidade } from '../../lib/operacao/pendentes';
 import { MapaOperacao } from './MapaOperacao';
 import { SeletorDistrito } from './SeletorDistrito';
 import { num } from '../../lib/formato';
@@ -28,6 +29,15 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
   const [progresso, setProgresso] = useState('');
   const [nova, setNova] = useState({ nome: '', cidade: '' });
 
+  // a mira vale só para a unidade escolhida no distrito atual; Esc cancela
+  const marcandoAtual = marcando && estado.unidades.some(u => u.id === marcando && u.distrito === distrito) ? marcando : null;
+  useEffect(() => {
+    if (!marcando) return;
+    const tecla = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setMarcando(null); };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [marcando]);
+
   const doDistrito = useMemo(() => estado.unidades.filter(u => u.distrito === distrito), [estado.unidades, distrito]);
   const lista = useMemo(() => {
     const t = busca.trim().toLowerCase();
@@ -41,8 +51,11 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
     try {
       const pontos = await lerArquivoMapa(f);
       if (!pontos.length) throw new Error('Nenhum ponto encontrado no arquivo.');
-      const { unidades, semLocal } = montarUnidades({ pontos, rotulosEscala: [], filiais, existentes: estado.unidades });
-      atualizar(e => ({ ...e, unidades }));
+      const montadas = montarUnidades({ pontos, rotulosEscala: [], filiais, existentes: estado.unidades });
+      const semLocal = montadas.semLocal;
+      // camadas do mapa que só diferem por maiúsculas de um distrito existente caem nele
+      const unidades = montadas.unidades.map(u => ({ ...u, distrito: canonDistrito(u.distrito, distritos) }));
+      atualizar(e => ({ ...e, unidades, distritoAtual: e.distritoAtual || unidades[0]?.distrito || '' }));
       const ds = new Set(unidades.map(u => u.distrito)).size;
       setAviso(`${pontos.length} pontos importados em ${ds} distrito(s).${semLocal.length ? ` ${semLocal.length} unidade(s) ainda sem localização.` : ''}`);
     } catch (err) {
@@ -54,8 +67,15 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
 
   /** Importa a planilha modelo de unidades; sem coordenadas, localiza pela cidade. */
   const importarPlanilha = async (f: File) => {
-    const { unidades: lidas, avisos } = lerPlanilhaUnidades(await lerPrimeiraAba(f), distrito || 'Geral');
-    if (!lidas.length) { setAviso(avisos[0] ?? 'Nenhuma unidade encontrada na planilha.'); return; }
+    if (!distrito) {
+      // sem distrito selecionado, todas as linhas precisam trazer o distrito
+      const previa = lerPlanilhaUnidades(await lerPrimeiraAba(f), '');
+      if (previa.unidades.some(u => !u.distritoInformado)) { setAviso('Crie ou escolha um distrito antes de importar: há unidades sem distrito na planilha.'); return; }
+    }
+    const lido = lerPlanilhaUnidades(await lerPrimeiraAba(f), distrito);
+    const avisos = lido.avisos;
+    const lidas = lido.unidades.map(u => ({ ...u, distrito: canonDistrito(u.distrito, distritos) }));
+    if (!lidas.length) { setAviso(avisos[0] ?? 'Nenhuma unidade encontrada na planilha. Use o modelo de unidades (coluna “Unidade”).'); return; }
     const lista: Unidade[] = [...estado.unidades];
     let novas = 0;
     for (const l of lidas) {
@@ -63,7 +83,8 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
       const existente = casarUnidade(rotulo, lista);
       const local = l.lat !== undefined && l.lng !== undefined ? { lat: l.lat, lng: l.lng } : undefined;
       if (existente) {
-        Object.assign(existente, { distrito: l.distrito, cidade: l.cidade ?? existente.cidade, local: local ?? existente.local,
+        // distrito em branco na planilha não tira a unidade do distrito em que ela já está
+        Object.assign(existente, { distrito: l.distritoInformado ? l.distrito : existente.distrito, cidade: l.cidade ?? existente.cidade, local: local ?? existente.local,
           cnpjSufixo: existente.cnpjSufixo ?? (l.cnpj ? sufixoCnpj(l.cnpj) : undefined) });
       } else {
         lista.push({ id: idUnidade(l.nome, new Set(lista.map(u => u.id))), nome: l.nome, distrito: l.distrito, cidade: l.cidade, local,
@@ -99,17 +120,19 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
   };
 
   const marcar = (p: Ponto) => {
-    if (!marcando) return;
-    atualizar(e => ({ ...e, unidades: e.unidades.map(u => (u.id === marcando ? { ...u, local: p } : u)) }));
+    if (!marcandoAtual) return;
+    atualizar(e => ({ ...e, unidades: e.unidades.map(u => (u.id === marcandoAtual ? { ...u, local: p } : u)) }));
     setMarcando(null);
+    setAviso('');
   };
 
   const alterar = (id: string, campo: 'distrito' | 'cidade' | 'nome', valor: string) =>
     atualizar(e => ({ ...e, unidades: e.unidades.map(u => (u.id === id ? { ...u, [campo]: valor } : u)) }));
 
   const remover = (id: string, nome: string) => {
-    if (!confirm(`Remover a unidade “${nome}”?`)) return;
-    atualizar(e => ({ ...e, unidades: e.unidades.filter(u => u.id !== id) }));
+    const n = contarTurnos(estado, { unidadeId: id });
+    if (!confirm(n ? `Remover a unidade “${nome}”? Ela tem ${n} turno(s) na escala, que também serão removidos.` : `Remover a unidade “${nome}”?`)) return;
+    atualizar(e => removerUnidade(e, id));
   };
 
   return (
@@ -148,15 +171,15 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
       )}
       {!distrito && estado.unidades.length === 0 ? null : (
         <>
-          {marcando && (
+          {marcandoAtual && (
             <div className="faixa-aviso destaque" role="status">
-              <Crosshair size={16} /> Clique no mapa onde fica <b>{estado.unidades.find(u => u.id === marcando)?.nome}</b>.
+              <Crosshair size={16} /> Clique no mapa onde fica <b>{estado.unidades.find(u => u.id === marcandoAtual)?.nome}</b>.
               <button className="botao fantasma" onClick={() => setMarcando(null)}>Cancelar</button>
             </div>
           )}
           <div className="op-layout">
             <section className="cartao sem-pad mapa-cartao">
-              <MapaOperacao unidades={busca ? lista : doDistrito} indicadores={indicadores} aoClicar={marcando ? marcar : undefined} foco={foco} altura="calc(100vh - 260px)" />
+              <MapaOperacao unidades={busca ? lista : doDistrito} indicadores={indicadores} aoClicar={marcandoAtual ? marcar : undefined} foco={foco} altura="calc(100vh - 260px)" />
               <div className="legenda-mapa">
                 <span><i className="pino-unidade mini" style={{ ['--cor' as string]: '#1d7a4b' }} /> sem negativas</span>
                 <span><i className="pino-unidade mini" style={{ ['--cor' as string]: '#a86a0c' }} /> com negativas</span>

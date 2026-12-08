@@ -93,7 +93,10 @@ type Falha = 'tempo' | 'conforto' | 'lotacao';
 
 const porId = <T extends { id: string }>(a: T, b: T): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-const rotuloCasa = (a: Auditor): string => `Casa — ${a.cidade?.trim() || a.nome}`;
+/** Pendência de cadastro: a pessoa não tem a cidade localizada no mapa. */
+export const SEM_CIDADE = 'Pessoa sem cidade localizada no mapa (ajuste na tela Equipe)';
+
+const rotuloCasa = (a: Auditor): string => (a.cidade?.trim() ? `Casa — ${a.cidade.trim()}` : `Casa de ${a.nome}`);
 
 function fixo(tipo: TipoParada, lugar: Lugar, pronto: number, limite: number): No {
   return { tipo, lugar, pronto, limite, servico: 0, carga: 0 };
@@ -166,8 +169,8 @@ function verificar(j: Janela, nos: No[], ctx: Contexto): { horas: number[] } | {
 
 function lugarDaUnidade(id: string, unidades: Map<string, Unidade>): Lugar | string {
   const u = unidades.get(id);
-  if (!u) return 'Unidade não encontrada no cadastro';
-  if (!u.local) return 'Unidade sem localização no mapa';
+  if (!u) return 'Unidade apagada do cadastro (remova o turno na Escala)';
+  if (!u.local) return `Unidade sem localização no mapa: ${u.nome}`;
   return { ponto: u.local, rotulo: u.nome, unidadeId: u.id };
 }
 
@@ -212,7 +215,7 @@ function pernasDoCarona(
   c: Auditor, turnos: Turno[], unidades: Map<string, Unidade>, p: EntradaPlano, v: ConfigViagem, pendencias: Pendencia[],
 ): Perna[] {
   const pernas: Perna[] = [];
-  const casa: Lugar | string = c.casa ? { ponto: c.casa, rotulo: rotuloCasa(c) } : 'Auditor sem cidade cadastrada';
+  const casa: Lugar | string = c.casa ? { ponto: c.casa, rotulo: rotuloCasa(c) } : SEM_CIDADE;
   const locais = turnos.map(t => lugarDaUnidade(t.unidadeId, unidades));
   const rotulo = (l: Lugar | string, unidadeId?: string) =>
     typeof l !== 'string' ? l.rotulo : unidadeId ? nomeUnidade(unidadeId, unidades) : rotuloCasa(c);
@@ -301,7 +304,7 @@ export function planejarDia(p: EntradaPlano): PlanoDia {
       pendencias.push({
         dia: p.dia, auditorId: a.id, periodo: periodoChegada(chegada),
         de: rotuloCasa(a), para: nomeUnidade(turnos[Math.max(semLocal, 0)].unidadeId, unidades),
-        motivo: !a.casa ? 'Auditor sem cidade cadastrada' : (locais[semLocal] as string),
+        motivo: !a.casa ? SEM_CIDADE : (locais[semLocal] as string),
       });
       continue;
     }

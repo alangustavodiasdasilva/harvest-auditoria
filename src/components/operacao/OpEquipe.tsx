@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Car, Crosshair, Download, FileUp, LocateFixed, Plus, Trash2, UserRound } from 'lucide-react';
 import type { Operacao } from '../../hooks/useOperacao';
 import type { Auditor, Papel, Ponto } from '../../lib/operacao/tipos';
 import { centro, idAuditor, localizarCidade, localizarCidades } from '../../lib/operacao/estado';
 import { baixarModelo, lerPlanilhaEquipe, lerPrimeiraAba } from '../../lib/operacao/modelos';
 import { normalizarNome } from '../../lib/operacao/config';
+import { canonDistrito, contarTurnos, moverAuditor, removerAuditor } from '../../lib/operacao/pendentes';
 import { MapaOperacao } from './MapaOperacao';
 import { SeletorDistrito } from './SeletorDistrito';
 
@@ -28,10 +29,21 @@ export function OpEquipe({ op }: { op: Operacao }) {
   const alterar = (id: string, mudanca: Partial<Auditor>) =>
     atualizar(e => ({ ...e, auditores: e.auditores.map(a => (a.id === id ? { ...a, ...mudanca } : a)) }));
 
+  // a mira vale só para alguém do distrito atual; Esc cancela
+  const marcandoAtual = marcando && estado.auditores.some(a => a.id === marcando && a.distrito === distrito) ? marcando : null;
+  useEffect(() => {
+    if (!marcando) return;
+    const tecla = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setMarcando(null); };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [marcando]);
+
   const adicionar = (ev: React.FormEvent) => {
     ev.preventDefault();
     const n = nome.trim().toUpperCase();
     if (!n || !distrito) return;
+    const igual = estado.auditores.find(a => normalizarNome(a.nome) === normalizarNome(n));
+    if (igual) { setAviso(`Já existe ${igual.nome} no distrito ${igual.distrito}. Para diferenciar duas pessoas com o mesmo nome, use o sobrenome.`); return; }
     atualizar(e => ({ ...e, auditores: [...e.auditores, { id: idAuditor(n, e.auditores.map(a => a.id)), nome: n, papel, distrito, ativo: true, lugares: papel === 'motorista' ? 4 : undefined }] }));
     setNome('');
   };
@@ -42,19 +54,35 @@ export function OpEquipe({ op }: { op: Operacao }) {
     const p = await localizarCidade(a.cidade, referencia);
     setBuscando(null);
     if (p) { alterar(a.id, { casa: p }); setAviso(''); }
-    else setAviso(`Não encontrei “${a.cidade}”. Use o botão de mira e clique no mapa para marcar a cidade de ${a.nome}.`);
+    else setAviso(`Não encontrei “${a.cidade}” (confira o nome ou a internet). Use a mira ao lado e clique no mapa para marcar a cidade de ${a.nome}.`);
+  };
+
+  /** Tenta de novo localizar todos que têm cidade escrita mas ainda não estão no mapa. */
+  const localizarFaltantes = async () => {
+    const faltam = equipe.filter(a => a.cidade?.trim() && !a.casa);
+    if (!faltam.length) return;
+    const achadas = await localizarCidades(faltam.map(a => a.cidade!), referencia, (n, t) => setProgresso(`Localizando cidades no mapa: ${n} de ${t}…`));
+    setProgresso('');
+    atualizar(e => ({ ...e, auditores: e.auditores.map(a => (a.cidade && !a.casa && achadas.get(a.cidade.trim()) ? { ...a, casa: achadas.get(a.cidade.trim())! } : a)) }));
+    const nao = [...achadas].filter(([, p]) => !p).map(([c]) => c);
+    setAviso(nao.length ? `Não encontrei no mapa: ${nao.join(', ')}. Confira o nome da cidade ou use a mira ao lado da pessoa.` : 'Todas as cidades foram localizadas.');
   };
 
   /** Importa a planilha da equipe: atualiza quem já existe (pelo nome) e cria quem é novo. */
   const importar = async (f: File) => {
-    const { pessoas, avisos } = lerPlanilhaEquipe(await lerPrimeiraAba(f), distrito || 'Geral');
-    if (!pessoas.length) { setAviso(avisos[0] ?? 'Nenhuma pessoa encontrada na planilha.'); return; }
+    const lido = lerPlanilhaEquipe(await lerPrimeiraAba(f), distrito);
+    const avisos = lido.avisos;
+    if (!lido.pessoas.length) { setAviso(avisos[0] ?? 'Nenhuma pessoa encontrada na planilha. Use a planilha modelo (coluna “Nome”).'); return; }
+    if (!distrito && lido.pessoas.some(p => !p.distritoInformado)) { setAviso('Há pessoas sem distrito na planilha. Preencha a coluna Distrito ou crie/escolha um distrito aqui antes de importar.'); return; }
+    const pessoas = lido.pessoas.map(p => ({ ...p, distrito: canonDistrito(p.distrito, distritos) }));
     const lista: Auditor[] = [...estado.auditores];
     let novos = 0, atualizados = 0;
     for (const p of pessoas) {
       const i = lista.findIndex(a => normalizarNome(a.nome) === normalizarNome(p.nome));
       const dados = { nome: p.nome, papel: p.papel, distrito: p.distrito, ativo: p.ativo, lugares: p.papel === 'motorista' ? (p.lugares ?? 4) : undefined };
       if (i >= 0) {
+        // distrito em branco na planilha não tira a pessoa do distrito em que ela já está
+        if (!p.distritoInformado) dados.distrito = lista[i].distrito;
         const mesmaCidade = (lista[i].cidade ?? '').trim().toLowerCase() === (p.cidade ?? lista[i].cidade ?? '').trim().toLowerCase();
         lista[i] = { ...lista[i], ...dados, cidade: p.cidade ?? lista[i].cidade, casa: mesmaCidade ? lista[i].casa : undefined };
         atualizados++;
@@ -65,7 +93,7 @@ export function OpEquipe({ op }: { op: Operacao }) {
     }
     const novosDistritos = [...new Set(pessoas.map(p => p.distrito))];
     atualizar(e => ({ ...e, auditores: lista, distritoAtual: e.distritoAtual || novosDistritos[0], distritosExtras: [...new Set([...e.distritosExtras, ...novosDistritos])] }));
-    setAviso(`${novos} pessoa(s) nova(s) e ${atualizados} atualizada(s).${avisos.length ? ` ${avisos.join(' ')}` : ''}`);
+    setAviso(`${novos} pessoa(s) nova(s) e ${atualizados} atualizada(s) com os dados da planilha (papel, cidade, lugares e ativo).${avisos.length ? ` ${avisos.join(' ')}` : ''}`);
     // localiza as cidades de quem ainda não está no mapa
     const faltam = lista.filter(a => a.cidade && !a.casa);
     if (!faltam.length) return;
@@ -76,7 +104,7 @@ export function OpEquipe({ op }: { op: Operacao }) {
     if (naoAchadas.length) setAviso(`Não encontrei no mapa: ${naoAchadas.join(', ')}. Use a mira ao lado da pessoa para marcar.`);
   };
 
-  const marcar = (p: Ponto) => { if (marcando) alterar(marcando, { casa: p }); setMarcando(null); };
+  const marcar = (p: Ponto) => { if (marcandoAtual) alterar(marcandoAtual, { casa: p }); setMarcando(null); setAviso(''); };
 
   return (
     <div className="pagina">
@@ -114,9 +142,12 @@ export function OpEquipe({ op }: { op: Operacao }) {
             <div className="kpi"><span className="kpi-rot">Caronas ativos</span><span className="kpi-val num">{caronas}</span><span className="kpi-sub">{caronas > lugares ? <b className="txt-alerta">faltam {caronas - lugares} lugares</b> : 'lugares suficientes'}</span></div>
             <div className="kpi"><span className="kpi-rot">Sem cidade no mapa</span><span className={`kpi-val num ${equipe.some(a => !a.casa) ? 'txt-alerta' : ''}`}>{equipe.filter(a => !a.casa).length}</span><span className="kpi-sub">precisam de localização para a rota</span></div>
           </section>
-          {marcando && <div className="faixa-aviso destaque"><Crosshair size={16} /> Clique no mapa na cidade de <b>{equipe.find(a => a.id === marcando)?.nome}</b>. <button className="botao fantasma" onClick={() => setMarcando(null)}>Cancelar</button></div>}
+          {marcandoAtual && <div className="faixa-aviso destaque"><Crosshair size={16} /> Clique no mapa (abaixo) na cidade de <b>{equipe.find(a => a.id === marcandoAtual)?.nome}</b>. <button className="botao fantasma" onClick={() => setMarcando(null)}>Cancelar (Esc)</button></div>}
+          {equipe.some(a => a.cidade?.trim() && !a.casa) && !progresso && (
+            <div className="faixa-aviso"><div>{equipe.filter(a => a.cidade?.trim() && !a.casa).length} pessoa(s) têm cidade escrita mas ainda não localizada no mapa.</div><button className="botao secundario" onClick={localizarFaltantes}><LocateFixed size={15} /> Localizar agora</button></div>
+          )}
 
-          <div className="op-layout">
+          <div className="op-layout empilhado">
             <section className="cartao sem-pad">
               <form className="linha-adicionar" onSubmit={adicionar}>
                 <input value={nome} onChange={e => setNome(e.target.value)} placeholder="Nome da pessoa" aria-label="Nome" />
@@ -142,24 +173,38 @@ export function OpEquipe({ op }: { op: Operacao }) {
                           </td>
                           <td>
                             <div className="cidade-campo">
-                              <input value={a.cidade ?? ''} placeholder="Ex.: Nova Prata" onChange={e => alterar(a.id, { cidade: e.target.value, casa: undefined })}
-                                onBlur={() => { if (a.cidade && !a.casa) localizar(a); }} aria-label={`Cidade de ${a.nome}`} />
+                              <input defaultValue={a.cidade ?? ''} key={`${a.id}-${a.cidade ?? ''}`} placeholder="Ex.: Nova Prata" aria-label={`Cidade de ${a.nome}`}
+                                onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                                onBlur={e => {
+                                  // só mexe na posição se o nome da cidade mudou de verdade
+                                  const nova = e.target.value.trim();
+                                  if (nova === (a.cidade ?? '').trim()) return;
+                                  alterar(a.id, { cidade: nova || undefined, casa: undefined });
+                                  if (nova) localizar({ ...a, cidade: nova });
+                                }} />
                               {a.casa ? <span className="ok-pino" title="Localizada no mapa"><LocateFixed size={14} /></span>
                                 : <button className="botao-icone" title="Localizar cidade" disabled={!a.cidade || buscando === a.id} onClick={() => localizar(a)}><LocateFixed size={14} /></button>}
                               <button className="botao-icone" title="Marcar no mapa" onClick={() => setMarcando(a.id)}><Crosshair size={14} /></button>
                             </div>
                           </td>
                           <td className="dir">{a.papel === 'motorista' ? (
-                            <input className="num-curto" type="number" min={0} max={8} value={a.lugares ?? 4} onChange={e => alterar(a.id, { lugares: Number(e.target.value) })} aria-label="Lugares livres" />
+                            <input className="num-curto" type="number" min={0} max={8} value={a.lugares ?? 4} onChange={e => alterar(a.id, { lugares: Math.min(8, Math.max(0, Math.round(Number(e.target.value) || 0))) })} aria-label="Lugares livres" />
                           ) : <span className="fraco">—</span>}</td>
                           <td>
-                            <select value={a.distrito} onChange={e => alterar(a.id, { distrito: e.target.value })} aria-label="Distrito">
+                            <select value={a.distrito} aria-label="Distrito" onChange={e => {
+                              const destino = e.target.value, n = contarTurnos(estado, { auditorId: a.id });
+                              if (n && !confirm(`${a.nome} tem ${n} turno(s) na escala de ${a.distrito}. Mover para ${destino} levando os turnos junto?`)) return;
+                              atualizar(st => moverAuditor(st, a.id, destino));
+                            }}>
                               {distritos.map(d => <option key={d} value={d}>{d}</option>)}
                             </select>
                           </td>
                           <td className="nowrap">
                             <label className="interruptor" title={a.ativo ? 'Ativo' : 'Inativo'}><input type="checkbox" checked={a.ativo} onChange={e => alterar(a.id, { ativo: e.target.checked })} /><span /></label>
-                            <button className="botao-icone" title="Remover" onClick={() => { if (confirm(`Remover ${a.nome}?`)) atualizar(e => ({ ...e, auditores: e.auditores.filter(x => x.id !== a.id) })); }}><Trash2 size={14} /></button>
+                            <button className="botao-icone" title="Remover" onClick={() => {
+                              const n = contarTurnos(estado, { auditorId: a.id });
+                              if (confirm(n ? `Remover ${a.nome}? Os ${n} turno(s) dessa pessoa na escala também serão removidos.` : `Remover ${a.nome}?`)) atualizar(e => removerAuditor(e, a.id));
+                            }}><Trash2 size={14} /></button>
                           </td>
                         </tr>
                       ))}
@@ -169,7 +214,7 @@ export function OpEquipe({ op }: { op: Operacao }) {
               )}
             </section>
             <section className="cartao sem-pad mapa-cartao">
-              <MapaOperacao unidades={unidades} auditores={equipe} aoClicar={marcando ? marcar : undefined} altura={480} />
+              <MapaOperacao unidades={unidades} auditores={equipe} aoClicar={marcandoAtual ? marcar : undefined} altura={420} />
             </section>
           </div>
         </>

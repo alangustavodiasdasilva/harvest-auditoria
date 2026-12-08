@@ -15,6 +15,8 @@ export interface SituacaoDistrito {
   unidadesEscalaSemLocal: string[];
   /** Pessoas escaladas sem cidade no mapa. */
   escaladosSemCidade: string[];
+  /** Pessoas inativas que ainda têm turnos na escala (ficam fora das rotas). */
+  escaladosInativos: string[];
 }
 
 export function situacaoDistrito(e: EstadoOperacao, distrito: string): SituacaoDistrito {
@@ -35,7 +37,8 @@ export function situacaoDistrito(e: EstadoOperacao, distrito: string): SituacaoD
     turnos: turnos.length,
     pessoasEscaladas: idsEscalados.size,
     unidadesEscalaSemLocal: e.unidades.filter(u => idsUnidades.has(u.id) && !u.local).map(u => u.nome),
-    escaladosSemCidade: e.auditores.filter(a => idsEscalados.has(a.id) && !a.casa).map(a => a.nome),
+    escaladosSemCidade: e.auditores.filter(a => idsEscalados.has(a.id) && a.ativo && !a.casa).map(a => a.nome),
+    escaladosInativos: e.auditores.filter(a => idsEscalados.has(a.id) && !a.ativo).map(a => a.nome),
   };
 }
 
@@ -73,4 +76,55 @@ export function apagarDistrito(e: EstadoOperacao, distrito: string): EstadoOpera
     distritosExtras: e.distritosExtras.filter(d => d !== distrito),
     distritoAtual: e.distritoAtual === distrito ? '' : e.distritoAtual,
   };
+}
+
+/** Devolve o nome já existente que só difere por maiúsculas/acentos/espaços, ou o próprio nome limpo. */
+export function canonDistrito(nome: string, existentes: string[]): string {
+  const limpo = nome.replace(/\s+/g, ' ').trim();
+  const chave = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return existentes.find(d => chave(d) === chave(limpo)) ?? limpo;
+}
+
+/** Quantos turnos (em todas as escalas) usam a pessoa ou a unidade. */
+export function contarTurnos(e: EstadoOperacao, filtro: { auditorId?: string; unidadeId?: string }): number {
+  return Object.values(e.escalas).reduce((s, esc) => s + esc.turnos.filter(t =>
+    (filtro.auditorId === undefined || t.auditorId === filtro.auditorId) && (filtro.unidadeId === undefined || t.unidadeId === filtro.unidadeId)).length, 0);
+}
+
+/** Remove a pessoa e todos os turnos e folgas dela. */
+export function removerAuditor(e: EstadoOperacao, id: string): EstadoOperacao {
+  return {
+    ...e,
+    auditores: e.auditores.filter(a => a.id !== id),
+    escalas: Object.fromEntries(Object.entries(e.escalas).map(([d, esc]) => [d, {
+      ...esc, turnos: esc.turnos.filter(t => t.auditorId !== id), folgas: esc.folgas.filter(f => f.auditorId !== id),
+    }])),
+  };
+}
+
+/** Remove a unidade, os turnos nela e a demanda/carga configurada para ela. */
+export function removerUnidade(e: EstadoOperacao, id: string): EstadoOperacao {
+  return {
+    ...e,
+    unidades: e.unidades.filter(u => u.id !== id),
+    escalas: Object.fromEntries(Object.entries(e.escalas).map(([d, esc]) => [d, { ...esc, turnos: esc.turnos.filter(t => t.unidadeId !== id) }])),
+    demandas: Object.fromEntries(Object.entries(e.demandas).map(([d, lista]) => [d, lista.filter(x => x.unidadeId !== id)])),
+    cargas: Object.fromEntries(Object.entries(e.cargas).map(([d, c]) => [d, { ...c, unidades: Object.fromEntries(Object.entries(c.unidades).filter(([u]) => u !== id)) }])),
+  };
+}
+
+/** Muda a pessoa de distrito levando junto os turnos e folgas dela. */
+export function moverAuditor(e: EstadoOperacao, id: string, destino: string): EstadoOperacao {
+  const a = e.auditores.find(x => x.id === id);
+  if (!a || a.distrito === destino) return e;
+  const origem = e.escalas[a.distrito];
+  const turnos = origem?.turnos.filter(t => t.auditorId === id) ?? [];
+  const folgas = origem?.folgas.filter(f => f.auditorId === id) ?? [];
+  const escalas = { ...e.escalas };
+  if (origem) escalas[a.distrito] = { ...origem, turnos: origem.turnos.filter(t => t.auditorId !== id), folgas: origem.folgas.filter(f => f.auditorId !== id) };
+  if (turnos.length || folgas.length) {
+    const alvo = escalas[destino] ?? { distrito: destino, semana: '', turnos: [], folgas: [] };
+    escalas[destino] = { ...alvo, turnos: [...alvo.turnos, ...turnos], folgas: [...alvo.folgas, ...folgas] };
+  }
+  return { ...e, auditores: e.auditores.map(x => (x.id === id ? { ...x, distrito: destino } : x)), escalas };
 }
