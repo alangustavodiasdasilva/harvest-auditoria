@@ -1,5 +1,6 @@
 import type { Auditor, ConfigModulo, ConfigViagem, Demanda, Escala, Ponto, TipoModulo, Unidade } from './tipos';
 import { MODULOS_PADRAO, VIAGEM_PADRAO, normalizarNome } from './config';
+import type { CargaSemanal } from './carga';
 
 /** Tudo o que a operação guarda neste navegador. */
 export interface EstadoOperacao {
@@ -15,13 +16,15 @@ export interface EstadoOperacao {
   distritoAtual: string;
   /** Distritos criados à mão (ainda sem unidades ou equipe). */
   distritosExtras: string[];
+  /** Carga semanal em horas por distrito (para gerar a escala). */
+  cargas: Record<string, CargaSemanal>;
 }
 
 const CHAVE = 'harvest.operacao';
 
 export const ESTADO_INICIAL: EstadoOperacao = {
   versao: 1, unidades: [], auditores: [], escalas: {}, demandas: {},
-  modulos: MODULOS_PADRAO, viagem: VIAGEM_PADRAO, distritoAtual: '', distritosExtras: [],
+  modulos: MODULOS_PADRAO, viagem: VIAGEM_PADRAO, distritoAtual: '', distritosExtras: [], cargas: {},
 };
 
 export function lerEstado(): EstadoOperacao {
@@ -87,4 +90,19 @@ export async function localizarCidade(cidade: string, referencia?: Ponto): Promi
 export function centro(pontos: Ponto[]): Ponto | undefined {
   if (!pontos.length) return undefined;
   return { lat: pontos.reduce((s, p) => s + p.lat, 0) / pontos.length, lng: pontos.reduce((s, p) => s + p.lng, 0) / pontos.length };
+}
+
+/**
+ * Localiza várias cidades em sequência (o serviço gratuito do OpenStreetMap pede no máximo 1 consulta por segundo).
+ * Consultas repetidas da mesma cidade usam o resultado anterior.
+ */
+export async function localizarCidades(cidades: string[], referencia: Ponto | undefined, aoAvancar?: (feitas: number, total: number) => void): Promise<Map<string, Ponto | null>> {
+  const unicas = [...new Set(cidades.map(c => c.trim()).filter(Boolean))];
+  const r = new Map<string, Ponto | null>();
+  for (let i = 0; i < unicas.length; i++) {
+    if (i > 0) await new Promise(ok => setTimeout(ok, 1100));
+    r.set(unicas[i], await localizarCidade(unicas[i], referencia));
+    aoAvancar?.(i + 1, unicas.length);
+  }
+  return r;
 }

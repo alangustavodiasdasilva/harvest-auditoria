@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
-import { Car, Crosshair, LocateFixed, Plus, Trash2, UserRound } from 'lucide-react';
+import { Car, Crosshair, Download, FileUp, LocateFixed, Plus, Trash2, UserRound } from 'lucide-react';
 import type { Operacao } from '../../hooks/useOperacao';
 import type { Auditor, Papel, Ponto } from '../../lib/operacao/tipos';
-import { centro, idAuditor, localizarCidade } from '../../lib/operacao/estado';
+import { centro, idAuditor, localizarCidade, localizarCidades } from '../../lib/operacao/estado';
+import { baixarModelo, lerPlanilhaEquipe, lerPrimeiraAba } from '../../lib/operacao/modelos';
+import { normalizarNome } from '../../lib/operacao/config';
 import { MapaOperacao } from './MapaOperacao';
 import { SeletorDistrito } from './SeletorDistrito';
 
 /** Equipe do distrito: quem é motorista ou carona e de qual cidade sai. */
 export function OpEquipe({ op }: { op: Operacao }) {
   const { estado, atualizar, distrito, distritos } = op;
+  const [progresso, setProgresso] = useState('');
   const [nome, setNome] = useState('');
   const [papel, setPapel] = useState<Papel>('carona');
   const [marcando, setMarcando] = useState<string | null>(null);
@@ -42,6 +45,37 @@ export function OpEquipe({ op }: { op: Operacao }) {
     else setAviso(`Não encontrei “${a.cidade}”. Use o botão de mira e clique no mapa para marcar a cidade de ${a.nome}.`);
   };
 
+  /** Importa a planilha da equipe: atualiza quem já existe (pelo nome) e cria quem é novo. */
+  const importar = async (f: File) => {
+    const { pessoas, avisos } = lerPlanilhaEquipe(await lerPrimeiraAba(f), distrito || 'Geral');
+    if (!pessoas.length) { setAviso(avisos[0] ?? 'Nenhuma pessoa encontrada na planilha.'); return; }
+    const lista: Auditor[] = [...estado.auditores];
+    let novos = 0, atualizados = 0;
+    for (const p of pessoas) {
+      const i = lista.findIndex(a => normalizarNome(a.nome) === normalizarNome(p.nome));
+      const dados = { nome: p.nome, papel: p.papel, distrito: p.distrito, ativo: p.ativo, lugares: p.papel === 'motorista' ? (p.lugares ?? 4) : undefined };
+      if (i >= 0) {
+        const mesmaCidade = (lista[i].cidade ?? '').trim().toLowerCase() === (p.cidade ?? lista[i].cidade ?? '').trim().toLowerCase();
+        lista[i] = { ...lista[i], ...dados, cidade: p.cidade ?? lista[i].cidade, casa: mesmaCidade ? lista[i].casa : undefined };
+        atualizados++;
+      } else {
+        lista.push({ id: idAuditor(p.nome, lista.map(a => a.id)), ...dados, cidade: p.cidade });
+        novos++;
+      }
+    }
+    const novosDistritos = [...new Set(pessoas.map(p => p.distrito))];
+    atualizar(e => ({ ...e, auditores: lista, distritoAtual: e.distritoAtual || novosDistritos[0], distritosExtras: [...new Set([...e.distritosExtras, ...novosDistritos])] }));
+    setAviso(`${novos} pessoa(s) nova(s) e ${atualizados} atualizada(s).${avisos.length ? ` ${avisos.join(' ')}` : ''}`);
+    // localiza as cidades de quem ainda não está no mapa
+    const faltam = lista.filter(a => a.cidade && !a.casa);
+    if (!faltam.length) return;
+    const achadas = await localizarCidades(faltam.map(a => a.cidade!), referencia, (n, t) => setProgresso(`Localizando cidades no mapa: ${n} de ${t}…`));
+    setProgresso('');
+    atualizar(e => ({ ...e, auditores: e.auditores.map(a => (a.cidade && !a.casa && achadas.get(a.cidade.trim()) ? { ...a, casa: achadas.get(a.cidade.trim())! } : a)) }));
+    const naoAchadas = [...achadas].filter(([, p]) => !p).map(([c]) => c);
+    if (naoAchadas.length) setAviso(`Não encontrei no mapa: ${naoAchadas.join(', ')}. Use a mira ao lado da pessoa para marcar.`);
+  };
+
   const marcar = (p: Ponto) => { if (marcando) alterar(marcando, { casa: p }); setMarcando(null); };
 
   return (
@@ -51,9 +85,27 @@ export function OpEquipe({ op }: { op: Operacao }) {
           <h1>Equipe</h1>
           <p>Quem dirige, quem vai de carona e de qual cidade cada um sai. As rotas usam essas informações.</p>
         </div>
+        <div className="acoes-cab">
+          <button className="botao secundario" onClick={() => baixarModelo('equipe', distrito)}><Download size={16} /> Baixar planilha modelo</button>
+          <label className="botao primario">
+            <FileUp size={16} /> Importar planilha da equipe
+            <input type="file" accept=".xlsx,.xls,.csv" className="so-leitor" onChange={e => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = ''; }} />
+          </label>
+        </div>
       </header>
       <SeletorDistrito op={op} />
-      {distritos.length === 0 && <section className="cartao estado-vazio"><p className="fraco">Importe o mapa em <b>Unidades e mapa</b> para criar os distritos.</p></section>}
+      {progresso && <div className="faixa-aviso" role="status">{progresso}</div>}
+      {aviso && <div className="faixa-aviso" role="status"><div>{aviso}</div><button className="botao fantasma" onClick={() => setAviso('')} aria-label="Fechar aviso">×</button></div>}
+      {!distrito && (
+        <section className="cartao passo-a-passo">
+          <h2>Comece pela equipe</h2>
+          <ol>
+            <li>Clique em <b>Baixar planilha modelo</b>, preencha uma linha por pessoa (nome, MOTORISTA ou CARONA, distrito, cidade) e salve.</li>
+            <li>Clique em <b>Importar planilha da equipe</b>. Os distritos da planilha são criados sozinhos e as cidades são localizadas no mapa.</li>
+          </ol>
+          <p className="fraco">Também dá para criar um distrito acima e cadastrar as pessoas uma a uma.</p>
+        </section>
+      )}
 
       {distrito && (
         <>
@@ -62,7 +114,6 @@ export function OpEquipe({ op }: { op: Operacao }) {
             <div className="kpi"><span className="kpi-rot">Caronas ativos</span><span className="kpi-val num">{caronas}</span><span className="kpi-sub">{caronas > lugares ? <b className="txt-alerta">faltam {caronas - lugares} lugares</b> : 'lugares suficientes'}</span></div>
             <div className="kpi"><span className="kpi-rot">Sem cidade no mapa</span><span className={`kpi-val num ${equipe.some(a => !a.casa) ? 'txt-alerta' : ''}`}>{equipe.filter(a => !a.casa).length}</span><span className="kpi-sub">precisam de localização para a rota</span></div>
           </section>
-          {aviso && <div className="faixa-aviso erro" role="alert">{aviso}</div>}
           {marcando && <div className="faixa-aviso destaque"><Crosshair size={16} /> Clique no mapa na cidade de <b>{equipe.find(a => a.id === marcando)?.nome}</b>. <button className="botao fantasma" onClick={() => setMarcando(null)}>Cancelar</button></div>}
 
           <div className="op-layout">

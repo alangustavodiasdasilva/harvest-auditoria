@@ -581,10 +581,42 @@ tr.inativo td { opacity: .55; }
 .linha-tempo li.lt-embarque::before, .linha-tempo li.lt-desembarque::before { background: var(--cor); }
 .linha-tempo .num { font-weight: 600; margin-right: 6px; }
 
+.chip-novo { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: var(--r-pilula); border: 1px dashed #b9c4bb; background: transparent; color: var(--primaria); font-size: 13px; font-weight: 500; cursor: pointer; }
+.chip-novo:hover { background: var(--primaria-suave); border-color: var(--primaria); }
+.novo-distrito { display: inline-flex; gap: 6px; align-items: center; }
+.novo-distrito input { height: 32px; padding: 0 12px; border-radius: var(--r-pilula); border: 1px solid var(--primaria); outline: none; font-size: 13px; width: 180px; }
+.novo-distrito .botao { height: 32px; }
+input[type="time"], .entrada-unidade input, .tabela-config input { height: 34px; padding: 0 8px; border: 1px solid var(--borda); border-radius: 8px; font-size: 13.5px; background: var(--superficie); outline: none; font-variant-numeric: tabular-nums; }
+input[type="time"]:focus, .entrada-unidade input:focus { border-color: var(--primaria); }
+.config-grade { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; }
+.tabela-config th, .tabela-config td { padding-left: 0; }
+.tabela-config th:first-child, .tabela-config td:first-child { padding-left: 0; }
+.tabela-config td { padding-top: 8px; padding-bottom: 8px; }
+.tabela-config td.dir .sub { text-align: right; }
+.faixa-horas { display: inline-flex; align-items: center; gap: 6px; color: var(--fraco); font-size: 12.5px; }
+.campo-bloco { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.entrada-unidade { display: inline-flex; align-items: center; gap: 6px; color: var(--fraco); font-size: 13px; }
+.entrada-unidade input { width: 80px; text-align: right; }
+.entrada-unidade.grande input { width: 110px; height: 42px; font-size: 18px; font-weight: 600; }
+.num-curto.largo { width: 80px; }
+.carga-distrito { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.carga-campo { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: var(--r-ctrl); background: var(--superficie-2); border: 1px solid var(--fio); }
+.carga-modulos { font-size: 13px; font-weight: 600; color: var(--primaria-forte); }
+.carga-distrito .ajuda { grid-column: 1 / -1; margin: 0; }
+.resumo-carga { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 16px; align-items: center; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--fio); }
+.resumo-carga > div { display: flex; flex-direction: column; gap: 2px; }
+.resumo-carga b { font-size: 18px; font-weight: 650; }
+.resumo-carga .fraco { font-size: 12.5px; }
+.botao.grande { height: 44px; padding: 0 20px; font-size: 14.5px; }
+.ajuste-fino summary { cursor: pointer; padding: 2px 0; }
+.ajuste-fino[open] summary { margin-bottom: 12px; }
+.ajuste-pe { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
+
 /* ---------- responsivo ---------- */
 @media (max-width: 1100px) {
   .kpis { grid-template-columns: repeat(3, 1fr); }
-  .op-layout, .op-layout.rotas { grid-template-columns: 1fr; }
+  .op-layout, .op-layout.rotas, .config-grade { grid-template-columns: 1fr; }
+  .resumo-carga { grid-template-columns: 1fr 1fr; }
   .mapa-cartao { position: static; }
   .lista-lateral { max-height: none; }
   .filtro-blocos { grid-template-columns: repeat(3, 1fr); }
@@ -615,6 +647,7 @@ tr.inativo td { opacity: .55; }
   .alternar { margin-left: 0; }
   .grade-cartoes { grid-template-columns: 1fr; }
   .barra-dias { grid-template-columns: repeat(4, 1fr); }
+  .carga-distrito, .resumo-carga { grid-template-columns: 1fr; }
   .kpis-3, .kpis-4 { grid-template-columns: repeat(2, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {

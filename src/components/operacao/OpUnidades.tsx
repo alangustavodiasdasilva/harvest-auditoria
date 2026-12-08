@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Crosshair, FileUp, Info, Search, Trash2 } from 'lucide-react';
+import { Crosshair, Download, FileSpreadsheet, FileUp, Info, Search, Trash2 } from 'lucide-react';
 import type { Operacao } from '../../hooks/useOperacao';
 import type { IndicadorUnidade } from '../../lib/operacao/cores';
-import type { Ponto } from '../../lib/operacao/tipos';
+import type { Ponto, Unidade } from '../../lib/operacao/tipos';
 import { lerArquivoMapa } from '../../lib/operacao/kml';
-import { montarUnidades } from '../../lib/operacao/unidades';
+import { casarUnidade, idUnidade, montarUnidades, sufixoCnpj } from '../../lib/operacao/unidades';
+import { baixarModelo, lerPlanilhaUnidades, lerPrimeiraAba } from '../../lib/operacao/modelos';
+import { centro, localizarCidades } from '../../lib/operacao/estado';
 import { MapaOperacao } from './MapaOperacao';
 import { SeletorDistrito } from './SeletorDistrito';
 import { num } from '../../lib/formato';
@@ -23,6 +25,7 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
   const [busca, setBusca] = useState('');
   const [aviso, setAviso] = useState('');
   const [carregando, setCarregando] = useState(false);
+  const [progresso, setProgresso] = useState('');
 
   const doDistrito = useMemo(() => estado.unidades.filter(u => u.distrito === distrito), [estado.unidades, distrito]);
   const lista = useMemo(() => {
@@ -48,6 +51,37 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
     }
   };
 
+  /** Importa a planilha modelo de unidades; sem coordenadas, localiza pela cidade. */
+  const importarPlanilha = async (f: File) => {
+    const { unidades: lidas, avisos } = lerPlanilhaUnidades(await lerPrimeiraAba(f), distrito || 'Geral');
+    if (!lidas.length) { setAviso(avisos[0] ?? 'Nenhuma unidade encontrada na planilha.'); return; }
+    const lista: Unidade[] = [...estado.unidades];
+    let novas = 0;
+    for (const l of lidas) {
+      const rotulo = l.cnpj ? `${l.nome} ${l.cnpj}` : l.nome;
+      const existente = casarUnidade(rotulo, lista);
+      const local = l.lat !== undefined && l.lng !== undefined ? { lat: l.lat, lng: l.lng } : undefined;
+      if (existente) {
+        Object.assign(existente, { distrito: l.distrito, cidade: l.cidade ?? existente.cidade, local: local ?? existente.local,
+          cnpjSufixo: existente.cnpjSufixo ?? (l.cnpj ? sufixoCnpj(l.cnpj) : undefined) });
+      } else {
+        lista.push({ id: idUnidade(l.nome, new Set(lista.map(u => u.id))), nome: l.nome, distrito: l.distrito, cidade: l.cidade, local,
+          cnpjSufixo: l.cnpj ? sufixoCnpj(l.cnpj) : undefined, apelidos: [l.nome] });
+        novas++;
+      }
+    }
+    const ds = [...new Set(lidas.map(l => l.distrito))];
+    atualizar(e => ({ ...e, unidades: lista, distritoAtual: e.distritoAtual || ds[0], distritosExtras: [...new Set([...e.distritosExtras, ...ds])] }));
+    setAviso(`${lidas.length} unidade(s) lidas, ${novas} nova(s).${avisos.length ? ` ${avisos.join(' ')}` : ''}`);
+    const semLocal = lista.filter(u => !u.local && u.cidade);
+    if (!semLocal.length) return;
+    const ref = centro(lista.flatMap(u => (u.local ? [u.local] : [])));
+    const achadas = await localizarCidades(semLocal.map(u => u.cidade!), ref, (n, t) => setProgresso(`Localizando pela cidade: ${n} de ${t}…`));
+    setProgresso('');
+    atualizar(e => ({ ...e, unidades: e.unidades.map(u => (!u.local && u.cidade && achadas.get(u.cidade.trim()) ? { ...u, local: achadas.get(u.cidade.trim())! } : u)) }));
+    setAviso(a => `${a} Unidades sem coordenadas foram colocadas no centro da cidade; ajuste com a mira se precisar.`);
+  };
+
   const marcar = (p: Ponto) => {
     if (!marcando) return;
     atualizar(e => ({ ...e, unidades: e.unidades.map(u => (u.id === marcando ? { ...u, local: p } : u)) }));
@@ -69,26 +103,35 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
           <h1>Unidades e mapa</h1>
           <p>Unidades por distrito, com os números da auditoria de cargas. Clique em um ponto para ver os detalhes.</p>
         </div>
-        <label className={`botao primario ${carregando ? 'ocupado' : ''}`}>
-          <FileUp size={16} /> {carregando ? 'Lendo mapa…' : 'Importar mapa (KML/KMZ)'}
-          <input type="file" accept=".kml,.kmz" className="so-leitor" onChange={e => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = ''; }} />
-        </label>
+        <div className="acoes-cab">
+          <button className="botao secundario" onClick={() => baixarModelo('unidades', distrito)}><Download size={16} /> Modelo de unidades</button>
+          <label className="botao secundario">
+            <FileSpreadsheet size={16} /> Importar planilha
+            <input type="file" accept=".xlsx,.xls,.csv" className="so-leitor" onChange={e => { const f = e.target.files?.[0]; if (f) importarPlanilha(f); e.target.value = ''; }} />
+          </label>
+          <label className={`botao primario ${carregando ? 'ocupado' : ''}`}>
+            <FileUp size={16} /> {carregando ? 'Lendo mapa…' : 'Importar mapa (KML/KMZ)'}
+            <input type="file" accept=".kml,.kmz" className="so-leitor" onChange={e => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = ''; }} />
+          </label>
+        </div>
       </header>
+      <SeletorDistrito op={op} />
+      {progresso && <div className="faixa-aviso" role="status">{progresso}</div>}
+      {aviso && <div className="faixa-aviso" role="status"><div>{aviso}</div><button className="botao fantasma" onClick={() => setAviso('')} aria-label="Fechar aviso">×</button></div>}
 
-      {estado.unidades.length === 0 ? (
+      {estado.unidades.length === 0 && (
         <section className="cartao passo-a-passo">
-          <h2><Info size={18} /> Traga as unidades do seu My Maps</h2>
+          <h2><Info size={18} /> Como trazer as unidades (escolha um jeito)</h2>
           <ol>
-            <li>Abra o mapa no Google My Maps (o mesmo cadastrado em <b>Mapas</b>).</li>
-            <li>No menu <b>⋮</b> ao lado do nome do mapa, escolha <b>Exportar para KML/KMZ</b>, marque “Mapa inteiro” e baixe.</li>
-            <li>Clique em <b>Importar mapa</b> aqui e escolha o arquivo. Cada camada do mapa vira um <b>distrito</b>.</li>
+            <li><b>Pelo My Maps:</b> no Google My Maps, menu <b>⋮</b> ao lado do nome do mapa → <b>Exportar para KML/KMZ</b> (mapa inteiro) → <b>Importar mapa</b> aqui. Cada camada do mapa vira um distrito.</li>
+            <li><b>Pela planilha:</b> <b>Modelo de unidades</b> → preencha unidade, final do CNPJ, distrito e cidade (latitude/longitude são opcionais) → <b>Importar planilha</b>.</li>
+            <li><b>À mão:</b> depois de importar, use a mira <Crosshair size={13} /> ao lado de cada unidade para acertar a posição no mapa.</li>
           </ol>
-          <p className="fraco">O Google não deixa outro site ler os pontos sozinho; por isso esse passo é feito uma vez (e de novo só quando o mapa mudar).</p>
+          <p className="fraco">O Google não deixa outro site ler o My Maps sozinho; por isso a exportação é feita uma vez (e de novo só quando o mapa mudar).</p>
         </section>
-      ) : (
+      )}
+      {estado.unidades.length > 0 && (
         <>
-          <SeletorDistrito op={op} />
-          {aviso && <div className="faixa-aviso" role="status">{aviso}</div>}
           {marcando && (
             <div className="faixa-aviso destaque" role="status">
               <Crosshair size={16} /> Clique no mapa onde fica <b>{estado.unidades.find(u => u.id === marcando)?.nome}</b>.
@@ -137,13 +180,6 @@ export function OpUnidades({ op, filiais, indicadores }: Props) {
                   );
                 })}
               </ul>
-              <div className="lista-lateral-pe">
-                <button className="link-acao" onClick={() => {
-                  const nome = prompt('Nome do novo distrito:')?.trim();
-                  if (nome) atualizar(e => ({ ...e, distritoAtual: nome, distritosExtras: [...new Set([...e.distritosExtras, nome])] }));
-                  if (nome) setAviso(`Distrito “${nome}” criado: mova unidades para ele pelo seletor ao lado de cada uma.`);
-                }}>+ Novo distrito</button>
-              </div>
             </section>
           </div>
         </>
