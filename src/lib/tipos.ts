@@ -1,0 +1,83 @@
+export type Linha = Record<string, unknown>;
+
+export type ClasseTeste = 'positiva' | 'negativa' | 'declarada' | 'participante' | 'outro';
+
+export interface Carga {
+  id: string;
+  data: string;
+  horario: string;
+  timestamp: number;
+  unidade: string;
+  resultadoTeste: string;
+  classe: ClasseTeste;
+  documento: string;
+  numeroDocumento: number | null;
+  auditor: string;
+  placa: string;
+  produtor: string;
+  cnpj: string;
+  naoAcompanhada: boolean;
+  peso: number;
+  pesoAuditado: number;
+}
+
+export type TipoEntidade = 'produtor' | 'filial';
+
+export interface Entidade {
+  tipo: TipoEntidade;
+  nome: string;
+  cnpj: string;
+  subitems: string[];
+  totalCargas: number;
+  pesoTotalEntregue: number;
+  declaradas: number;
+  testadasPositivas: number;
+  testadasNegativas: number;
+  pesoDeclaradas: number;
+  pesoPositivas: number;
+  pesoNegativas: number;
+  participantes: number;
+  outros: number;
+  pesoAuditadoTotal: number;
+  detalhesCargas: Carga[];
+  horasCount: Record<number, number>;
+  horarioPico: string;
+}
+
+export interface Alerta {
+  tipo: 'TESTAGEM_CONTRADITORIA';
+  nivel: 'CRITICO' | 'ALTO' | 'MEDIO';
+  produtor: string;
+  documentoFinal: string;
+  titulo: string;
+  descricao: string;
+  timestamp: number;
+  cargasEnvolvidas: Carga[];
+}
+
+export interface Analise {
+  arquivo: string;
+  produtores: Entidade[];
+  filiais: Entidade[];
+  cargas: Carga[];
+  alertas: Alerta[];
+}
+
+export type StatusComparativo = 'OK' | 'DIVERGENTE' | 'POSSÍVEL RATEIO' | 'NÃO ENCONTRADO NA AUDITORIA';
+
+export interface LadoComparativo {
+  produtor: string;
+  placa: string;
+  peso: number;
+  teste: string;
+  documento: string;
+  cnpj?: string;
+}
+
+export interface ResultadoComparativo {
+  romaneio: number;
+  status: StatusComparativo;
+  original: LadoComparativo | null;
+  acumulado: LadoComparativo;
+  divergencias: { produtor: boolean; placa: boolean; peso: boolean; teste: boolean };
+}
