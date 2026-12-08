@@ -99,7 +99,7 @@ export function Agente({ relatorio, tabela, arquivo }: Props) {
                     <button className="btn-outline" aria-expanded={expandido} onClick={() => setAberto(expandido ? null : a.id)}>
                       <ChevronDown size={16} className={expandido ? 'virado' : ''} /> {expandido ? 'Ocultar cargas' : 'Ver cargas'}
                     </button>
-                    <button className="btn-outline" onClick={() => exportarCargasRel(a.cargas, `agente_${nomeSeguro(a.titulo)}.xlsx`, 'Achado')}>
+                    <button className="btn-outline" onClick={() => exportarCargasRel(a.cargas, arquivo, `agente_${nomeSeguro(a.titulo)}.xlsx`, 'Achado')}>
                       <Download size={16} /> Baixar (.xlsx)
                     </button>
                   </div>

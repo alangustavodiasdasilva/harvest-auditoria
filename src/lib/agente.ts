@@ -1,5 +1,8 @@
 import type { Alerta, Carga } from './tipos';
-import { normalizarTexto } from './planilha';
+import { cnpjValido, cpfValido, placaValida, situacaoDocumento } from './documento';
+import { chaveRomaneio, normalizarTexto } from './planilha';
+
+export { cnpjValido, cpfValido, placaValida, situacaoDocumento };
 
 /**
  * Agente verificador: passa todas as cargas por uma bateria de conferências
@@ -40,48 +43,6 @@ const PESO: Record<Severidade, number> = { critica: 34, alta: 20, media: 10, bai
 const soDigitos = (s: string) => s.replace(/\D/g, '');
 const plural = (n: number, s: string, p: string) => `${n} ${n === 1 ? s : p}`;
 
-/** Confere os dígitos verificadores de um CPF (11 dígitos). */
-export function cpfValido(d: string): boolean {
-  if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
-  const dv = (n: number) => {
-    let soma = 0;
-    for (let i = 0; i < n; i++) soma += Number(d[i]) * (n + 1 - i);
-    const r = (soma * 10) % 11;
-    return r === 10 ? 0 : r;
-  };
-  return dv(9) === Number(d[9]) && dv(10) === Number(d[10]);
-}
-
-/** Confere os dígitos verificadores de um CNPJ (14 dígitos). */
-export function cnpjValido(d: string): boolean {
-  if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
-  const dv = (n: number) => {
-    let soma = 0, peso = n - 7;
-    for (let i = 0; i < n; i++) { soma += Number(d[i]) * peso; peso = peso === 2 ? 9 : peso - 1; }
-    const r = soma % 11;
-    return r < 2 ? 0 : 11 - r;
-  };
-  return dv(12) === Number(d[12]) && dv(13) === Number(d[13]);
-}
-
-/**
- * Documento do produtor: 'ok', 'ausente', 'mascarado' (tem * ou x, não dá para conferir) ou 'invalido'.
- * O Excel costuma cortar zeros à esquerda, então completa até 11 (CPF) ou 14 (CNPJ) dígitos.
- */
-export function situacaoDocumento(doc: string): 'ok' | 'ausente' | 'mascarado' | 'invalido' {
-  const bruto = doc.trim();
-  if (!bruto) return 'ausente';
-  if (/[*xX]/.test(bruto)) return 'mascarado';
-  const d = soDigitos(bruto);
-  if (!d || d.length > 14) return 'invalido';
-  if (d.length <= 11 && cpfValido(d.padStart(11, '0'))) return 'ok';
-  if (cnpjValido(d.padStart(14, '0'))) return 'ok';
-  return 'invalido';
-}
-
-/** Placa brasileira: antiga (ABC1234) ou Mercosul (ABC1D23), com ou sem hífen. */
-export const placaValida = (p: string) => /^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/.test(p.trim().toUpperCase());
-
 const mediana = (v: number[]) => {
   if (!v.length) return 0;
   const o = [...v].sort((a, b) => a - b);
@@ -100,17 +61,6 @@ interface Regra {
   recomendacao: string;
 }
 
-function repetidos<T>(itens: T[], chave: (t: T) => string | null): T[] {
-  const grupos = new Map<string, T[]>();
-  for (const t of itens) {
-    const k = chave(t);
-    if (k === null) continue;
-    const g = grupos.get(k);
-    if (g) g.push(t); else grupos.set(k, [t]);
-  }
-  return [...grupos.values()].filter(g => g.length > 1).flat();
-}
-
 /** Cargas cujo grupo (por `chave`) tem mais de um valor distinto de `valor`. */
 function gruposDivergentes(cargas: Carga[], chave: (c: Carga) => string, valor: (c: Carga) => string): Carga[] {
   const grupos = new Map<string, Carga[]>();
@@ -125,23 +75,97 @@ function gruposDivergentes(cargas: Carga[], chave: (c: Carga) => string, valor: 
 
 const semPlaca = (c: Carga) => !c.placa.trim() || c.placa.trim() === '-';
 const semDoc = (c: Carga) => !c.documento.trim() || c.documento.trim() === '-';
+const chavePlaca = (c: Carga) => normalizarTexto(c.placa).replace(/[^A-Z0-9]/g, '');
+const chaveProd = (c: Carga) => normalizarTexto(c.produtor).replace(/\s+/g, ' ');
+const temHora = (c: Carga) => c.timestamp > 0 && c.horario.includes(':');
+const DIA = 86400000;
+
+/** Grupos de cargas com o mesmo romaneio na mesma filial (só os que têm mais de uma). */
+function gruposDeRomaneio(cs: Carga[]): Carga[][] {
+  const grupos = new Map<string, Carga[]>();
+  for (const c of cs) {
+    const k = chaveRomaneio(c.documento);
+    if (!k) continue;
+    const chave = `${k}|${c.unidade}`;
+    const g = grupos.get(chave);
+    if (g) g.push(c); else grupos.set(chave, [c]);
+  }
+  return [...grupos.values()].filter(g => g.length > 1);
+}
+/** Rateio: mesmo caminhão, mesmo dia, produtores todos diferentes. */
+const ehRateio = (g: Carga[]) =>
+  new Set(g.map(chavePlaca)).size === 1 && new Set(g.map(c => c.data)).size === 1 && new Set(g.map(chaveProd)).size === g.length;
+
+/** Cargas das filiais em que a taxa de `alvo` (entre as `base`) passa muito da taxa geral. */
+function filiaisForaDaCurva(cs: Carga[], base: (c: Carga) => boolean, alvo: (c: Carga) => boolean, minimo: number, pontos: number): Carga[] {
+  const todas = cs.filter(base);
+  const geral = todas.length ? todas.filter(alvo).length / todas.length : 0;
+  const porFilial = new Map<string, Carga[]>();
+  for (const c of todas) { const g = porFilial.get(c.unidade); if (g) g.push(c); else porFilial.set(c.unidade, [c]); }
+  if (porFilial.size < 2) return [];
+  const fora: Carga[] = [];
+  for (const g of porFilial.values()) {
+    const marcadas = g.filter(alvo), taxa = marcadas.length / g.length;
+    if (g.length >= minimo && taxa > geral * 2 && taxa - geral > pontos) fora.push(...marcadas);
+  }
+  return fora;
+}
+
 const hora = (c: Carga) => (c.horario.includes(':') ? parseInt(c.horario, 10) : NaN);
 
 function regras(agora: number): Regra[] {
   return [
     {
+      id: 'resultado-diferente-mesma-carga', titulo: 'Mesma carga com resultados de teste opostos', severidade: 'critica',
+      achar: cs => gruposDeRomaneio(cs).filter(g => {
+        const porPlaca = new Map<string, Set<string>>();
+        for (const c of g) {
+          const lado = c.classe === 'negativa' ? 'neg' : c.classe === 'positiva' || c.classe === 'declarada' ? 'pos' : '';
+          if (!lado) continue;
+          const k = chavePlaca(c);
+          if (!porPlaca.has(k)) porPlaca.set(k, new Set());
+          porPlaca.get(k)!.add(lado);
+        }
+        return [...porPlaca.values()].some(s => s.size > 1);
+      }).flat(),
+      descricao: n => `${plural(n, 'carga pertence', 'cargas pertencem')} a romaneios em que o mesmo caminhão aparece como Negativa para um lançamento e Positiva ou Declarada para outro. Um caminhão tem uma amostra só.`,
+      recomendacao: 'Confira o laudo do teste desse romaneio: um dos lançamentos está com o resultado errado.',
+    },
+    {
       id: 'romaneio-repetido', titulo: 'Romaneio repetido na mesma filial', severidade: 'critica',
-      achar: cs => repetidos(cs.filter(c => !semDoc(c)), c => `${c.documento.trim()}|${c.unidade}`),
-      descricao: n => `${plural(n, 'carga usa', 'cargas usam')} um número de romaneio que aparece mais de uma vez na mesma filial. Pode ser lançamento em dobro ou rateio sem identificação.`,
-      recomendacao: 'Confira os romaneios repetidos: se for lançamento em dobro, o volume está inflado; se for rateio, registre com identificação própria.',
+      achar: cs => gruposDeRomaneio(cs).filter(g => !ehRateio(g)).flat(),
+      descricao: n => `${plural(n, 'carga usa', 'cargas usam')} um número de romaneio que aparece mais de uma vez na mesma filial, com o mesmo produtor ou com placa ou data diferentes. Parece lançamento em dobro.`,
+      recomendacao: 'Confira os romaneios repetidos: se for lançamento em dobro, o volume está inflado.',
+    },
+    {
+      id: 'placa-peso-repetidos', titulo: 'Mesma placa e mesmo peso em romaneios diferentes', severidade: 'alta',
+      achar: cs => {
+        const grupos = new Map<string, Carga[]>();
+        for (const c of cs) {
+          if (semPlaca(c) || !(c.peso > 0) || semDoc(c)) continue;
+          const k = `${chavePlaca(c)}|${c.peso}`;
+          const g = grupos.get(k);
+          if (g) g.push(c); else grupos.set(k, [c]);
+        }
+        return [...grupos.values()].filter(g => new Set(g.map(c => chaveRomaneio(c.documento))).size > 1).flat();
+      },
+      descricao: n => `${plural(n, 'carga repete', 'cargas repetem')} exatamente o mesmo peso, na mesma placa, com outro número de romaneio. Peso de balança dificilmente se repete ao quilo.`,
+      recomendacao: 'Verifique se a mesma carga foi lançada duas vezes com romaneios diferentes.',
+    },
+    {
+      id: 'negativa-nao-acompanhada', titulo: 'Carga Negativa não acompanhada', severidade: 'alta',
+      achar: cs => cs.filter(c => c.naoAcompanhada && c.classe === 'negativa'),
+      descricao: n => `${plural(n, 'carga Negativa está marcada', 'cargas Negativas estão marcadas')} como não acompanhada. É o resultado que mais pesa na auditoria, lançado sem acompanhamento.`,
+      recomendacao: 'Confirme com a filial como o resultado Negativa foi obtido sem acompanhamento.',
     },
     {
       id: 'placa-simultanea', titulo: 'Mesma placa em filiais diferentes em menos de 30 minutos', severidade: 'alta',
       achar: cs => {
         const porPlaca = new Map<string, Carga[]>();
         for (const c of cs) {
-          if (semPlaca(c) || !c.timestamp) continue;
-          const k = normalizarTexto(c.placa).replace(/-/g, '');
+          // sem horário não dá para afirmar que foi em menos de 30 minutos
+          if (semPlaca(c) || !temHora(c)) continue;
+          const k = chavePlaca(c);
           const g = porPlaca.get(k);
           if (g) g.push(c); else porPlaca.set(k, [c]);
         }
@@ -177,8 +201,8 @@ function regras(agora: number): Regra[] {
     },
     {
       id: 'teste-nao-acompanhado', titulo: 'Resultado de teste em carga não acompanhada', severidade: 'media',
-      achar: cs => cs.filter(c => c.naoAcompanhada && (c.classe === 'positiva' || c.classe === 'negativa')),
-      descricao: n => `${plural(n, 'carga marcada', 'cargas marcadas')} como não acompanhada ${n === 1 ? 'tem' : 'têm'} resultado Positiva ou Negativa. O resultado deveria vir de um teste acompanhado.`,
+      achar: cs => cs.filter(c => c.naoAcompanhada && c.classe === 'positiva'),
+      descricao: n => `${plural(n, 'carga marcada', 'cargas marcadas')} como não acompanhada ${n === 1 ? 'tem' : 'têm'} resultado Positiva. O resultado deveria vir de um teste acompanhado.`,
       recomendacao: 'Confirme se a carga foi mesmo acompanhada ou se o resultado foi lançado sem acompanhamento.',
     },
     {
@@ -187,9 +211,10 @@ function regras(agora: number): Regra[] {
         const pesos = cs.filter(c => c.peso > 0).map(c => c.peso);
         if (pesos.length < 10) return [];
         const m = mediana(pesos);
-        return cs.filter(c => c.peso > 0 && (c.peso > m * 3 || c.peso < m / 10));
+        // limites largos para não acusar frota mista (toco e bitrem na mesma planilha)
+        return cs.filter(c => c.peso > 0 && (c.peso > Math.max(m * 3, 65000) || c.peso < Math.min(m / 10, 500)));
       },
-      descricao: n => `${plural(n, 'carga tem', 'cargas têm')} peso acima de 3 vezes ou abaixo de um décimo do peso típico desta planilha. Costuma ser erro de digitação (vírgula ou zero a mais).`,
+      descricao: n => `${plural(n, 'carga tem', 'cargas têm')} peso muito acima do que um caminhão carrega ou muito abaixo do peso típico desta planilha. Costuma ser erro de digitação (vírgula ou zero a mais).`,
       recomendacao: 'Compare o peso dessas cargas com o tíquete de balança.',
     },
     {
@@ -217,6 +242,53 @@ function regras(agora: number): Regra[] {
       recomendacao: 'Corrija o formato da data na planilha de origem.',
     },
     {
+      id: 'data-fora-do-periodo', titulo: 'Data muito fora do período da planilha', severidade: 'media',
+      achar: cs => {
+        const ts = cs.filter(c => c.timestamp > 0).map(c => c.timestamp);
+        if (ts.length < 10) return [];
+        const m = mediana(ts);
+        return cs.filter(c => c.timestamp > 0 && c.timestamp <= agora + DIA && Math.abs(c.timestamp - m) > 180 * DIA);
+      },
+      descricao: n => `${plural(n, 'carga tem', 'cargas têm')} data a mais de 6 meses do restante da planilha. Costuma ser ano digitado errado.`,
+      recomendacao: 'Confira o ano dessas datas.',
+    },
+    {
+      id: 'placa-rapida', titulo: 'Mesma placa na mesma filial em menos de 20 minutos', severidade: 'media',
+      achar: cs => {
+        const grupos = new Map<string, Carga[]>();
+        for (const c of cs) {
+          if (semPlaca(c) || !temHora(c)) continue;
+          const k = `${c.unidade}|${chavePlaca(c)}`;
+          const g = grupos.get(k);
+          if (g) g.push(c); else grupos.set(k, [c]);
+        }
+        const fora = new Set<Carga>();
+        for (const g of grupos.values()) {
+          g.sort((a, b) => a.timestamp - b.timestamp);
+          for (let i = 1; i < g.length; i++) {
+            const a = g[i - 1], b = g[i];
+            // romaneio igual é rateio da mesma carga; aqui interessa romaneio diferente
+            if (chaveRomaneio(a.documento) !== chaveRomaneio(b.documento) && b.timestamp - a.timestamp < 20 * 60000) { fora.add(a); fora.add(b); }
+          }
+        }
+        return [...fora];
+      },
+      descricao: n => `${plural(n, 'carga envolve', 'cargas envolvem')} o mesmo caminhão com dois romaneios na mesma filial em menos de 20 minutos. Não dá tempo de descarregar e voltar carregado.`,
+      recomendacao: 'Verifique o horário e a placa: pode ser placa trocada ou carga lançada duas vezes.',
+    },
+    {
+      id: 'filial-nao-acompanhadas', titulo: 'Filial com muitas cargas não acompanhadas', severidade: 'media',
+      achar: cs => filiaisForaDaCurva(cs, () => true, c => c.naoAcompanhada, 20, 0.3),
+      descricao: n => `${plural(n, 'carga não acompanhada está', 'cargas não acompanhadas estão')} em filiais onde a taxa de não acompanhamento passa de 30 pontos acima e do dobro da média das filiais.`,
+      recomendacao: 'Veja por que a auditoria não está acompanhando as cargas nessas filiais.',
+    },
+    {
+      id: 'filial-negativas', titulo: 'Filial com taxa de Negativas muito acima das outras', severidade: 'media',
+      achar: cs => filiaisForaDaCurva(cs, c => c.classe === 'positiva' || c.classe === 'negativa', c => c.classe === 'negativa', 30, 0.2),
+      descricao: n => `${plural(n, 'carga Negativa está', 'cargas Negativas estão')} em filiais com taxa de Negativas mais de 20 pontos acima e mais que o dobro da média. É um indício para investigar; diferença regional é possível.`,
+      recomendacao: 'Compare o procedimento de teste dessas filiais com o das demais.',
+    },
+    {
       id: 'data-futura', titulo: 'Data no futuro', severidade: 'media',
       achar: cs => cs.filter(c => c.timestamp > agora + 86400000),
       descricao: n => `${plural(n, 'carga tem', 'cargas têm')} data posterior a hoje.`,
@@ -224,7 +296,8 @@ function regras(agora: number): Regra[] {
     },
     {
       id: 'produtor-docs', titulo: 'Mesmo produtor com CPF/CNPJ diferentes', severidade: 'media',
-      achar: cs => gruposDivergentes(cs.filter(c => c.produtor !== 'NÃO INFORMADO'), c => normalizarTexto(c.produtor), c => soDigitos(c.cnpj)),
+      // documento mascarado não entra, e zero à esquerda cortado pelo Excel não conta como diferença
+      achar: cs => gruposDivergentes(cs.filter(c => c.produtor !== 'NÃO INFORMADO'), chaveProd, c => (situacaoDocumento(c.cnpj) === 'mascarado' ? '' : soDigitos(c.cnpj).replace(/^0+/, ''))),
       descricao: n => `${plural(n, 'carga é', 'cargas são')} de produtores que aparecem com mais de um CPF/CNPJ. Podem ser homônimos ou documento digitado errado.`,
       recomendacao: 'Confirme o documento correto de cada produtor.',
     },
@@ -251,6 +324,27 @@ function regras(agora: number): Regra[] {
       achar: cs => cs.filter(c => !semPlaca(c) && !placaValida(c.placa)),
       descricao: n => `${plural(n, 'placa não segue', 'placas não seguem')} o padrão brasileiro (ABC1234 ou ABC1D23).`,
       recomendacao: 'Verifique se houve erro de digitação na placa.',
+    },
+    {
+      id: 'rateio', titulo: 'Romaneio dividido entre produtores (rateio)', severidade: 'baixa',
+      achar: cs => gruposDeRomaneio(cs).filter(ehRateio).flat(),
+      descricao: n => `${plural(n, 'carga divide', 'cargas dividem')} o mesmo romaneio, placa e data entre produtores diferentes. É o padrão de rateio; fica aqui só para conferência.`,
+      recomendacao: 'Confirme que a soma dos pesos fecha com o tíquete de balança.',
+    },
+    {
+      id: 'peso-redondo', titulo: 'Muitos pesos redondos na mesma filial', severidade: 'baixa',
+      achar: cs => {
+        const porFilial = new Map<string, Carga[]>();
+        for (const c of cs) { if (!(c.peso > 0)) continue; const g = porFilial.get(c.unidade); if (g) g.push(c); else porFilial.set(c.unidade, [c]); }
+        const fora: Carga[] = [];
+        for (const g of porFilial.values()) {
+          const redondos = g.filter(c => c.peso % 1000 === 0);
+          if (g.length >= 20 && redondos.length >= 5 && redondos.length / g.length > 0.1) fora.push(...redondos);
+        }
+        return fora;
+      },
+      descricao: n => `${plural(n, 'carga tem', 'cargas têm')} peso em milhar exato (ex.: 30.000 kg) em filiais onde isso passa de 10% das cargas. Balança raramente dá peso redondo; pode ser estimativa ou digitação.`,
+      recomendacao: 'Confira esses pesos com o tíquete de balança.',
     },
     {
       id: 'sem-doc-produtor', titulo: 'Produtor sem CPF/CNPJ', severidade: 'baixa', coluna: 'CPF/CNPJ do produtor',
@@ -302,7 +396,8 @@ export function verificarCargas(cargas: Carga[], alertas: Alerta[] = [], agora =
     if (!afetadas.length) continue;
     if (r.coluna && afetadas.length === total) {
       achados.push({
-        id: r.id, severidade: 'baixa', titulo: `Coluna não encontrada: ${r.coluna}`,
+        // peso, teste, produtor e romaneio são essenciais: sem eles a planilha não é confiável
+        id: r.id, severidade: ['sem-peso', 'sem-teste', 'sem-produtor', 'sem-romaneio'].includes(r.id) ? r.severidade : 'baixa', titulo: `Coluna não encontrada: ${r.coluna}`,
         descricao: `Nenhuma carga tem esse dado. A coluna provavelmente não existe na planilha ou está com um nome que o sistema não reconhece.`,
         recomendacao: `Confira o cabeçalho da planilha. Sem essa coluna, a conferência "${r.titulo}" não tem como ser feita.`,
         cargas: [],
@@ -320,7 +415,9 @@ export function verificarCargas(cargas: Carga[], alertas: Alerta[] = [], agora =
     const fatia = a.cargas.length ? Math.sqrt(Math.min(1, a.cargas.length / total)) : 1;
     desconto += PESO[a.severidade] * fatia;
   }
-  const nota = total ? Math.max(0, Math.round(100 - desconto)) : 0;
+  // com achado crítico a planilha nunca sai como "Confiável"; com achado alto, no máximo 84
+  const teto = achados.some(a => a.severidade === 'critica') ? 59 : achados.some(a => a.severidade === 'alta') ? 84 : 100;
+  const nota = total ? Math.min(teto, Math.max(0, Math.round(100 - desconto))) : 0;
   const comProblema = new Set(achados.flatMap(a => a.cargas)).size;
 
   return {

@@ -698,3 +698,6 @@ option { background: var(--solido); color: var(--texto); }
 .al-header { flex-wrap: wrap; }
 .al-header h3 { flex: 1 1 18rem; }
 @media (max-width: 640px) { .al-header .botao-baixar { flex: 1; justify-content: center; } }
+
+.comp-obs { font-size: 0.74rem; line-height: 1.4; color: var(--suave); white-space: normal; max-width: 26ch; }
+.comp-table td { white-space: normal; }

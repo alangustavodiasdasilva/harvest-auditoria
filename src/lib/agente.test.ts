@@ -151,3 +151,58 @@ describe('verificarCargas', () => {
     expect(r.achados).toEqual([]);
   });
 });
+
+describe('verificarCargas: regras da segunda rodada', () => {
+  it('rateio legítimo não é romaneio repetido; lançamento em dobro é', () => {
+    const rateio = [...base(), linha({ 'NÚMERO DOCUMENTO': 2000, 'PLACA DO CAMINHÃO': 'ABC1D10', 'HORÁRIO': '07:15', PRODUTOR: 'PEDRO ALVES', 'CNPJ/CPF PRODUTOR': '', 'PESO LÍQUIDO (KG)': 12000 })];
+    const i = ids(rateio);
+    expect(i).toContain('rateio');
+    expect(i).not.toContain('romaneio-repetido');
+    const dobro = [...base(), linha({ 'NÚMERO DOCUMENTO': '002000', 'PLACA DO CAMINHÃO': 'ABC1D10', 'HORÁRIO': '07:15' })];
+    expect(ids(dobro)).toContain('romaneio-repetido');
+  });
+
+  it('mesma carga com Negativa para um e Positiva para outro é crítico', () => {
+    const l = [...base(), linha({ 'NÚMERO DOCUMENTO': 2000, 'PLACA DO CAMINHÃO': 'ABC1D10', 'HORÁRIO': '07:15', PRODUTOR: 'PEDRO ALVES', 'CNPJ/CPF PRODUTOR': '', 'RESULTADO DO TESTE ACOMPANHADO': 'Negativa' })];
+    const r = rodar(l);
+    expect(r.achados[0].id).toBe('resultado-diferente-mesma-carga');
+    expect(r.situacao).toBe('Crítica');
+  });
+
+  it('mesma placa e peso em romaneios diferentes; placa rápida na mesma filial', () => {
+    const l = [...base(), linha({ 'NÚMERO DOCUMENTO': 9000, 'PLACA DO CAMINHÃO': 'ABC1D10', 'HORÁRIO': '07:21' })];
+    const i = ids(l);
+    expect(i).toContain('placa-peso-repetidos');
+    expect(i).toContain('placa-rapida');
+  });
+
+  it('negativa não acompanhada é separada e alta; data fora do período', () => {
+    const l = [...base(),
+      linha({ 'NÚMERO DOCUMENTO': 9001, 'PLACA DO CAMINHÃO': 'DEF1A11', 'PESO LÍQUIDO (KG)': 28111, PRODUTOR: 'MARIA', 'CNPJ/CPF PRODUTOR': '', 'RESULTADO DO TESTE ACOMPANHADO': 'Negativa', 'NÃO ACOMPANHADA': 'Sim' }),
+      linha({ 'NÚMERO DOCUMENTO': 9002, 'PLACA DO CAMINHÃO': 'DEF1A12', 'PESO LÍQUIDO (KG)': 28222, DATA: '10/12/2024' }),
+    ];
+    const r = rodar(l);
+    expect(r.achados.find(a => a.id === 'negativa-nao-acompanhada')?.severidade).toBe('alta');
+    expect(r.achados.map(a => a.id)).toContain('data-fora-do-periodo');
+    expect(r.nota).toBeLessThanOrEqual(84);
+  });
+
+  it('placa em duas filiais sem horário não é acusada', () => {
+    const l = [...base().map(x => ({ ...x, 'HORÁRIO': '' })), linha({ 'NÚMERO DOCUMENTO': 3000, 'RAZÃO SOCIAL FILIAL PDR': 'FILIAL SUL', 'CNPJ FILIAL PDR': '11.444.777/0001-61', 'PLACA DO CAMINHÃO': 'ABC1D10', 'HORÁRIO': '', 'PESO LÍQUIDO (KG)': 28333 })];
+    expect(ids(l)).not.toContain('placa-simultanea');
+  });
+
+  it('zero cortado e documento mascarado não contam como CPF diferente', () => {
+    const l = [...base(),
+      linha({ 'NÚMERO DOCUMENTO': 9001, 'PLACA DO CAMINHÃO': 'DEF1A11', 'PESO LÍQUIDO (KG)': 28111, 'CNPJ/CPF PRODUTOR': '***.982.247-**' }),
+      linha({ 'NÚMERO DOCUMENTO': 9002, 'PLACA DO CAMINHÃO': 'DEF1A12', 'PESO LÍQUIDO (KG)': 28222, PRODUTOR: 'MARIA', 'CNPJ/CPF PRODUTOR': '012.345.678-90' }),
+      linha({ 'NÚMERO DOCUMENTO': 9003, 'PLACA DO CAMINHÃO': 'DEF1A13', 'PESO LÍQUIDO (KG)': 28333, PRODUTOR: 'MARIA', 'CNPJ/CPF PRODUTOR': 1234567890 }),
+    ];
+    expect(ids(l)).not.toContain('produtor-docs');
+  });
+
+  it('planilha sem nenhum peso não sai como confiável', () => {
+    const r = rodar(base().map(x => ({ ...x, 'PESO LÍQUIDO (KG)': 0 })));
+    expect(r.situacao).not.toBe('Confiável');
+  });
+});

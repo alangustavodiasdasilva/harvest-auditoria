@@ -68,11 +68,17 @@ describe('analisarLinhas', () => {
 
   it('produtor vazio vira NÃO INFORMADO e não gera alerta', () => {
     const a = analisarLinhas([
-      linha({ PRODUTOR: '' }),
-      linha({ PRODUTOR: ' ', 'RESULTADO DO TESTE ACOMPANHADO': 'Negativa' }),
+      linha({ PRODUTOR: '', 'CNPJ/CPF PRODUTOR': '' }),
+      linha({ PRODUTOR: ' ', 'CNPJ/CPF PRODUTOR': '', 'RESULTADO DO TESTE ACOMPANHADO': 'Negativa' }),
     ], 'x');
     expect(a.produtores.map(p => p.nome)).toEqual(['NÃO INFORMADO']);
     expect(a.alertas).toHaveLength(0);
+    // sem nome mas com o mesmo CPF, dá para afirmar que é o mesmo produtor
+    const b = analisarLinhas([
+      linha({ PRODUTOR: '', 'CNPJ/CPF PRODUTOR': '529.982.247-25' }),
+      linha({ PRODUTOR: '', 'CNPJ/CPF PRODUTOR': '529.982.247-25', 'RESULTADO DO TESTE ACOMPANHADO': 'Negativa' }),
+    ], 'x');
+    expect(b.alertas).toHaveLength(1);
   });
 
   it('alerta testagem contraditória (negativa + positiva/declarada)', () => {
@@ -127,11 +133,86 @@ describe('compararAcumulado', () => {
     const r = compararAcumulado([acum({ ROMANEIO: 9999 })], base)[0];
     expect(r.status).toBe('NÃO ENCONTRADO NA AUDITORIA');
     expect(r.acumulado.peso).toBe(30000);
-    expect(status({ PLACA: 'ZZZ0000' })).toBe('NÃO ENCONTRADO NA AUDITORIA');
+    // romaneio com uma carga só: placa diferente vira divergência de placa, não "não encontrado"
+    const p = compararAcumulado([acum({ PLACA: 'ZZZ0000' })], base)[0];
+    expect(p.status).toBe('POSSÍVEL RATEIO');
+    expect(p.divergencias.placa).toBe(true);
   });
 
-  it('ignora linhas sem romaneio numérico', () => {
-    expect(compararAcumulado([acum({ ROMANEIO: 'abc' })], base)).toHaveLength(0);
+  it('ignora linhas sem romaneio e lista as cargas auditadas que não estão no acumulado', () => {
+    const r = compararAcumulado([acum({ ROMANEIO: '' })], base);
+    expect(r.every(x => x.status === 'AUDITADA FORA DO ACUMULADO')).toBe(true);
+    expect(r).toHaveLength(base.length);
+  });
+
+  it('romaneio com texto não é cortado', () => {
+    const a = analisarLinhas([
+      linha({ 'NÚMERO DOCUMENTO': '2025/881' }),
+      linha({ 'NÚMERO DOCUMENTO': '2025/882', PRODUTOR: 'PEDRO', 'CNPJ/CPF PRODUTOR': '', 'PESO LÍQUIDO (KG)': 15000, 'RESULTADO DO TESTE ACOMPANHADO': 'Negativa' }),
+    ], 'x');
+    const r = compararAcumulado([{ ROMANEIO: '2025/882', PLACA: 'ABC1234', PRODUTOR: 'PEDRO', PESO: 15000, TESTE: 'Negativa' }], a.cargas);
+    expect(r[0].status).toBe('OK');
+    expect(r[1].status).toBe('AUDITADA FORA DO ACUMULADO');
+    expect(r[1].romaneio).toBe('2025/881');
+  });
+
+  it('rateio dos dois lados casa cada linha com a sua carga', () => {
+    const a = analisarLinhas([
+      linha({ 'PESO LÍQUIDO (KG)': 18000 }),
+      linha({ PRODUTOR: 'PEDRO ALVES', 'CNPJ/CPF PRODUTOR': '', 'PESO LÍQUIDO (KG)': 12000 }),
+    ], 'x');
+    const ac = (o: Record<string, unknown>) => ({ ROMANEIO: 1001, PLACA: 'ABC1234', PRODUTOR: 'JOÃO DA SILVA', PESO: 18000, TESTE: 'Positiva', ...o });
+    const r = compararAcumulado([ac({}), ac({ PRODUTOR: 'PEDRO ALVES', PESO: 12000 })], a.cargas);
+    expect(r.map(x => x.status)).toEqual(['OK', 'OK']);
+  });
+
+  it('rateio só no acumulado: confere a soma; linha repetida é duplicata', () => {
+    const a = analisarLinhas([linha({})], 'x');
+    const ac = (o: Record<string, unknown>) => ({ ROMANEIO: 1001, PLACA: 'ABC1234', PRODUTOR: 'JOÃO DA SILVA', PESO: 30000, TESTE: 'Positiva', ...o });
+    const fecha = compararAcumulado([ac({ PESO: 18000 }), ac({ PESO: 12000, PRODUTOR: 'PEDRO' })], a.cargas);
+    expect(fecha.map(x => x.status)).toEqual(['POSSÍVEL RATEIO', 'POSSÍVEL RATEIO']);
+    expect(fecha[0].observacao).toContain('Rateio confere');
+    const naoFecha = compararAcumulado([ac({ PESO: 18000 }), ac({ PESO: 17000, PRODUTOR: 'PEDRO' })], a.cargas);
+    expect(naoFecha.map(x => x.status)).toEqual(['DIVERGENTE', 'DIVERGENTE']);
+    const dup = compararAcumulado([ac({}), ac({})], a.cargas);
+    expect(dup.map(x => x.status)).toEqual(['OK', 'DUPLICADO NO ACUMULADO']);
+  });
+});
+
+describe('leitura: segunda rodada de correções', () => {
+  it('paraNumero não trata ponto decimal como milhar', () => {
+    expect(paraNumero('30480.000')).toBe(30480);
+    expect(paraNumero('30480.50kg')).toBeCloseTo(30480.5);
+    expect(paraNumero('1.234')).toBe(1234);
+    expect(paraNumero('1,234,567')).toBe(1234567);
+  });
+
+  it('classificarTeste trata negação e abreviações', () => {
+    expect(classificarTeste('Não declarada')).toBe('outro');
+    expect(classificarTeste('Não testada')).toBe('outro');
+    expect(classificarTeste('Testada Negativa')).toBe('negativa');
+    expect(classificarTeste('Declarado')).toBe('declarada');
+    expect(classificarTeste('POS')).toBe('positiva');
+  });
+
+  it('data impossível é inválida; hora junto da data é aproveitada', () => {
+    const a = analisarLinhas([
+      linha({ DATA: '31/02/2025' }),
+      linha({ DATA: '10/12/2025 14:30', 'HORÁRIO': '' }),
+      linha({ 'HORÁRIO': 830 }),
+    ], 'x');
+    expect(a.cargas[0].timestamp).toBe(0);
+    expect(a.cargas[1].horario).toBe('14:30');
+    expect(a.cargas[2].horario).toBe('08:30');
+  });
+
+  it('mesmo CPF válido com nomes diferentes é um produtor só (não escapa do alerta)', () => {
+    const a = analisarLinhas([
+      linha({ PRODUTOR: 'JOAO DA SILVA', 'CNPJ/CPF PRODUTOR': '529.982.247-25', 'RESULTADO DO TESTE ACOMPANHADO': 'Negativa' }),
+      linha({ PRODUTOR: 'JOAO SILVA', 'CNPJ/CPF PRODUTOR': '52998224725' }),
+    ], 'x');
+    expect(a.produtores).toHaveLength(1);
+    expect(a.alertas).toHaveLength(1);
   });
 });
 

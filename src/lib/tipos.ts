@@ -66,7 +66,12 @@ export interface Analise {
   alertas: Alerta[];
 }
 
-export type StatusComparativo = 'OK' | 'DIVERGENTE' | 'POSSÍVEL RATEIO' | 'NÃO ENCONTRADO NA AUDITORIA';
+export type StatusComparativo =
+  | 'OK' | 'DIVERGENTE' | 'POSSÍVEL RATEIO' | 'NÃO ENCONTRADO NA AUDITORIA'
+  /** Carga que o auditor viu e que não aparece no acumulado. */
+  | 'AUDITADA FORA DO ACUMULADO'
+  /** Linha repetida no acumulado, sem carga auditada sobrando para ela. */
+  | 'DUPLICADO NO ACUMULADO';
 
 export interface LadoComparativo {
   produtor: string;
@@ -78,9 +83,12 @@ export interface LadoComparativo {
 }
 
 export interface ResultadoComparativo {
-  romaneio: number;
+  /** Número do romaneio como está na planilha (pode ter letras, barra ou zeros à esquerda). */
+  romaneio: string;
   status: StatusComparativo;
   original: LadoComparativo | null;
   acumulado: LadoComparativo;
   divergencias: { produtor: boolean; placa: boolean; peso: boolean; teste: boolean };
+  /** Explicação curta quando o status precisa de contexto (rateio, duplicata). */
+  observacao?: string;
 }

@@ -7,8 +7,8 @@ import { Resumo } from './Resumo';
 import { Agente } from './Agente';
 import { verificarCargas } from './lib/agente';
 import type { Alerta, Carga, Entidade, ResultadoComparativo } from './lib/tipos';
-import { analisarLinhas, compararAcumulado, exportarComparativo, lerLinhas, nomeSeguro, validarPlanilhaCargas } from './lib/planilha';
-import { exportarAlertas, exportarCargasRel, exportarExtrato, exportarResumo } from './lib/relatorios';
+import { analisarLinhas, compararAcumulado, lerLinhas, nomeSeguro, validarPlanilhaCargas } from './lib/planilha';
+import { exportarAlertas, exportarCargasRel, exportarComparativo, exportarExtrato, exportarResumo, semCnpj } from './lib/relatorios';
 
 type Tema = 'verde' | 'mar';
 const temaSalvo = (): Tema => { try { return localStorage.getItem('harvest.tema') === 'mar' ? 'mar' : 'verde'; } catch { return 'verde'; } };
@@ -54,7 +54,7 @@ const [selectedFilialForComp, setSelectedFilialForComp] = useState<string>('');
 const [loadingComp, setLoadingComp] = useState(false);
 const [compFilialSearch, setCompFilialSearch] = useState('');
 const [searchTermResultsComp, setSearchTermResultsComp] = useState('');
-const [filterStatusComp, setFilterStatusComp] = useState<'TUDO' | 'OK' | 'DIVERGENTE' | 'INCONSISTENTE' | 'RATEIO'>('TUDO');
+const [filterStatusComp, setFilterStatusComp] = useState<'TUDO' | 'OK' | 'DIVERGENTE' | 'INCONSISTENTE' | 'RATEIO' | 'FORA'>('TUDO');
 
 const formatNumber = (num: number) => {
   return new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(num);
@@ -143,7 +143,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
     const cargasFilial = selectedFilialForComp === 'TODAS' ? allCargas : allCargas.filter(c => c.unidade === selectedFilialForComp);
     if (cargasFilial.length === 0) throw new Error('Nenhuma carga encontrada para a filial selecionada.');
     const resultados = compararAcumulado(await lerLinhas(file), cargasFilial);
-    if (resultados.length === 0) throw new Error('Não reconheci nenhum romaneio na planilha de acumulado. Confira se ela tem a coluna de romaneio/número do documento.');
+    if (!resultados.some(r => r.status !== 'AUDITADA FORA DO ACUMULADO')) throw new Error('Não reconheci nenhum romaneio na planilha de acumulado. Confira se ela tem a coluna de romaneio/número do documento.');
     setComparativoResult(resultados);
   } catch (err) {
     console.error(err);
@@ -354,7 +354,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                 <h2>Painel de Auditoria Investigativa</h2>
                 <p>Aqui o algoritmo cruza quebras de rotina, rastreio de placas e furos de documentos em um espaço contínuo para apontar desvios operacionais ou divergências de testagem.</p>
                 {alertasCriticos.length > 0 && (
-                  <button className="btn-outline botao-baixar" onClick={() => exportarAlertas(alertasCriticos, `divergencias_${nomeSeguro(arquivo.replace(/\.xlsx?$/i, ''))}.xlsx`)}>
+                  <button className="btn-outline botao-baixar" onClick={() => exportarAlertas(alertasCriticos, arquivo, `divergencias_${nomeSeguro(arquivo.replace(/\.xlsx?$/i, ''))}.xlsx`)}>
                     <Download size={16} /> Baixar divergências (.xlsx)
                   </button>
                 )}
@@ -393,7 +393,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <option value="cargas">Maior Lotações Totais</option>
                     </select>
                     <button className="btn-outline botao-baixar" title="Baixa o resumo do que está na tela, com linha de total"
-                      onClick={() => exportarResumo(filteredData, activeTab === 'filial' ? 'filial' : 'produtor', `resumo_${activeTab === 'filial' ? 'filiais' : 'produtores'}.xlsx`)}>
+                      onClick={() => exportarResumo(filteredData, activeTab === 'filial' ? 'filial' : 'produtor', arquivo, `resumo_${activeTab === 'filial' ? 'filiais' : 'produtores'}.xlsx`)}>
                       <Download size={16} /> Baixar resumo
                     </button>
                     {(searchTerm !== '' || sortBy !== 'padrao') && (
@@ -567,7 +567,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                           </button>
                         )}
                         <button className="botao-seta" title="Baixar as cargas deste alerta (.xlsx)" aria-label="Baixar as cargas deste alerta"
-                          onClick={() => exportarCargasRel(alerta.cargasEnvolvidas, `alerta_${nomeSeguro(alerta.produtor)}.xlsx`, 'Cargas do alerta')}>
+                          onClick={() => exportarCargasRel(alerta.cargasEnvolvidas, arquivo, `alerta_${nomeSeguro(alerta.produtor)}.xlsx`, 'Cargas do alerta')}>
                           <Download size={17} />
                         </button>
                       </div>
@@ -670,7 +670,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <div className="cs-icon red"><AlertCircle size={20} /></div>
                       <div className="cs-info">
                         <span className="cs-label">Divergentes</span>
-                        <span className="cs-val">{comparativoResult.filter(r => r.status === 'DIVERGENTE').length}</span>
+                        <span className="cs-val">{comparativoResult.filter(r => r.status === 'DIVERGENTE' || r.status === 'DUPLICADO NO ACUMULADO').length}</span>
                       </div>
                     </div>
                     <div className={`c-stat-card yellow clickable ${filterStatusComp === 'RATEIO' ? 'active-filter' : ''}`} onClick={() => setFilterStatusComp('RATEIO')}>
@@ -683,8 +683,15 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                     <div className={`c-stat-card orange clickable ${filterStatusComp === 'INCONSISTENTE' ? 'active-filter' : ''}`} onClick={() => setFilterStatusComp('INCONSISTENTE')}>
                       <div className="cs-icon orange"><HelpCircle size={20} /></div>
                       <div className="cs-info">
-                        <span className="cs-label">Inconsistentes</span>
+                        <span className="cs-label">Só no acumulado</span>
                         <span className="cs-val">{comparativoResult.filter(r => r.status.includes('NÃO ENCONTRADO')).length}</span>
+                      </div>
+                    </div>
+                    <div className={`c-stat-card orange clickable ${filterStatusComp === 'FORA' ? 'active-filter' : ''}`} onClick={() => setFilterStatusComp('FORA')} title="Cargas vistas na auditoria que não aparecem no acumulado">
+                      <div className="cs-icon orange"><EyeOff size={20} /></div>
+                      <div className="cs-info">
+                        <span className="cs-label">Só na auditoria</span>
+                        <span className="cs-val">{comparativoResult.filter(r => r.status === 'AUDITADA FORA DO ACUMULADO').length}</span>
                       </div>
                     </div>
                   </div>
@@ -694,7 +701,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                       <div className="results-title">
                         <h3>Resultados da Auditoria</h3>
                         <button className="btn-text" onClick={() => setComparativoResult([])}>Recomeçar</button>
-                        <button className="btn-outline botao-baixar" onClick={() => exportarComparativo(comparativoResult, 'comparativo_auditado_x_acumulado.xlsx')}>
+                        <button className="btn-outline botao-baixar" onClick={() => exportarComparativo(comparativoResult, arquivo, 'comparativo_auditado_x_acumulado.xlsx')}>
                           <Download size={16} /> Baixar resultado
                         </button>
                       </div>
@@ -724,7 +731,8 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                             .filter(r => {
                               const currentFilter = filterStatusComp as string;
                               if (currentFilter === 'OK') return r.status === 'OK';
-                              if (currentFilter === 'DIVERGENTE') return r.status === 'DIVERGENTE';
+                              if (currentFilter === 'DIVERGENTE') return r.status === 'DIVERGENTE' || r.status === 'DUPLICADO NO ACUMULADO';
+                              if (currentFilter === 'FORA') return r.status === 'AUDITADA FORA DO ACUMULADO';
                               if (currentFilter === 'RATEIO') return r.status === 'POSSÍVEL RATEIO';
                               if (currentFilter === 'INCONSISTENTE') return r.status.includes('NÃO ENCONTRADO');
                               return true;
@@ -746,10 +754,10 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                                 cnpj.includes(t);
                             })
                             .map((res, i) => (
-                              <tr key={i} className={res.status === 'OK' ? '' : 'divergence-row'}>
+                              <tr key={i} className={res.status === 'OK' || (res.status === 'POSSÍVEL RATEIO' && res.observacao?.startsWith('Rateio confere')) ? '' : 'divergence-row'}>
                                 <td><strong>#{res.romaneio}</strong></td>
                                 <td>
-                                  <span className={`status-badge ${res.status === 'OK' ? 'bg-green' : res.status === 'POSSÍVEL RATEIO' ? 'bg-yellow' : res.status === 'DIVERGENTE' ? 'bg-red' : 'bg-gray'}`}>
+                                  <span className={`status-badge ${res.status === 'OK' ? 'bg-green' : res.status === 'POSSÍVEL RATEIO' ? 'bg-yellow' : res.status === 'DIVERGENTE' || res.status === 'DUPLICADO NO ACUMULADO' ? 'bg-red' : res.status === 'AUDITADA FORA DO ACUMULADO' ? 'bg-blue' : 'bg-gray'}`}>
                                     {res.status}
                                   </span>
                                 </td>
@@ -776,11 +784,11 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                                     {/* ACUMULADO */}
                                     <div className="comp-side-group">
                                       {[
-                                        { label: 'Romaneio', val: res.acumulado.documento || 'Vazio', icon: Hash },
-                                        { label: 'Produtor', val: res.acumulado.produtor || 'Vazio', div: res.divergencias?.produtor, icon: User },
-                                        { label: 'Placa', val: res.acumulado.placa || 'Vazio', div: res.divergencias?.placa, icon: Truck },
-                                        { label: 'Peso', val: `${formatNumber(res.acumulado.peso)} kg`, div: res.divergencias?.peso, icon: Scale },
-                                        { label: 'Teste', val: res.acumulado.teste || 'Não Inf.', div: res.divergencias?.teste, icon: FileCode }
+                                        { label: 'Romaneio', val: res.acumulado.documento || 'Ausente', icon: Hash },
+                                        { label: 'Produtor', val: res.acumulado.produtor || 'Ausente', div: res.divergencias?.produtor, icon: User },
+                                        { label: 'Placa', val: res.acumulado.placa || 'Ausente', div: res.divergencias?.placa, icon: Truck },
+                                        { label: 'Peso', val: res.status === 'AUDITADA FORA DO ACUMULADO' ? 'Ausente' : `${formatNumber(res.acumulado.peso)} kg`, div: res.divergencias?.peso, icon: Scale },
+                                        { label: 'Teste', val: res.acumulado.teste || (res.status === 'AUDITADA FORA DO ACUMULADO' ? 'Ausente' : 'Não Inf.'), div: res.divergencias?.teste, icon: FileCode }
                                       ].map((f, idx) => (
                                         <div key={idx} className={`comp-side ${f.div ? 'divergent-field' : ''}`}>
                                           <span className="side-label">{f.label} (Acumulado)</span>
@@ -800,9 +808,12 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                                         {res.divergencias?.placa && <span className="div-chip"><Truck size={12} /> Placa Veículo</span>}
                                         {res.divergencias?.peso && <span className="div-chip"><Scale size={12} /> Diferença Peso</span>}
                                         {res.divergencias?.teste && <span className="div-chip"><FileCode size={12} /> Resultado Teste</span>}
-                                        {res.status === 'NÃO ENCONTRADO NA AUDITORIA' && <span className="div-chip"><AlertTriangle size={12} /> Romaneio Externo</span>}
+                                        {res.status === 'NÃO ENCONTRADO NA AUDITORIA' && <span className="div-chip"><AlertTriangle size={12} /> Só no acumulado</span>}
+                                        {res.status === 'AUDITADA FORA DO ACUMULADO' && <span className="div-chip"><EyeOff size={12} /> Só na auditoria</span>}
+                                        {res.status === 'DUPLICADO NO ACUMULADO' && <span className="div-chip"><AlertTriangle size={12} /> Linha duplicada</span>}
                                       </>
                                     )}
+                                    {res.observacao && <small className="comp-obs">{res.observacao}</small>}
                                   </div>
                                 </td>
                               </tr>
@@ -841,7 +852,7 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
                 <span>Extrato detalhado de cargas ({selectedEntity.tipo === 'filial' ? 'Visão Filial PDR' : 'Visão Produtor'})</span>
               </div>
               <div className="modal-acoes">
-                <button className="btn-outline botao-baixar" onClick={() => exportarExtrato(selectedEntity, `extrato_${nomeSeguro(selectedEntity.nome.split(' (')[0])}.xlsx`)}>
+                <button className="btn-outline botao-baixar" onClick={() => exportarExtrato(selectedEntity, arquivo, `extrato_${nomeSeguro(semCnpj(selectedEntity.nome)) || 'sem_nome'}.xlsx`)}>
                   <Download size={16} /> <span>Baixar extrato</span>
                 </button>
                 <button className="close-btn" title="Fechar extrato" onClick={() => setSelectedEntity(null)}>

@@ -1,3 +1,4 @@
+import { situacaoDocumento } from './documento';
 import type {
   Alerta, Analise, Carga, ClasseTeste, Entidade, Linha, ResultadoComparativo, TipoEntidade,
 } from './tipos';
@@ -53,10 +54,11 @@ export function getVal(obj: Linha, keys: string[]): unknown {
 export function paraNumero(v: unknown): number {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   if (typeof v === 'string') {
-    const t = v.replace(/\s/g, '');
-    // sem vírgula e com um único ponto seguido de 1 ou 2 dígitos: o ponto é decimal ("30480.5")
-    if (!t.includes(',') && /^-?\d+\.\d{1,2}$/.test(t)) return parseFloat(t) || 0;
-    return parseFloat(t.replace(/\./g, '').replace(',', '.')) || 0;
+    const t = v.replace(/\s/g, '').replace(/[^\d.,-]/g, '');
+    // ponto só é milhar no formato 1.234.567(,89); o contrário (1,234,567.89) também é aceito
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return parseFloat(t.replace(/\./g, '').replace(',', '.')) || 0;
+    if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return parseFloat(t.replace(/,/g, '')) || 0;
+    return parseFloat(t.replace(',', '.')) || 0;
   }
   return 0;
 }
@@ -77,12 +79,14 @@ function lerHora(v: unknown): string {
   if (typeof v === 'number' && Number.isFinite(v)) {
     // número inteiro de 1 a 23 é a hora cheia, não fração de dia
     if (Number.isInteger(v) && v >= 1 && v < 24) return `${String(v).padStart(2, '0')}:00`;
+    // inteiro como 830 ou 1430 é hora e minuto colados
+    if (Number.isInteger(v) && v >= 100 && v <= 2359 && v % 100 < 60) return `${String(Math.floor(v / 100)).padStart(2, '0')}:${String(v % 100).padStart(2, '0')}`;
     const minutos = Math.round((v % 1) * 1440) % 1440;
     return `${String(Math.floor(minutos / 60)).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}`;
   }
   // "14h30" e "14h" também valem
   const t = texto(v).trim();
-  const m = /^(\d{1,2})\s*h\s*(\d{2})?$/i.exec(t);
+  const m = /^(\d{1,2})\s*h\s*(\d{2})?\s*(?:min)?$/i.exec(t);
   return m ? `${m[1].padStart(2, '0')}:${m[2] ?? '00'}` : t;
 }
 
@@ -97,16 +101,22 @@ function paraTimestamp(dataBruta: string, hora: string): number {
   if (dia < 1 || dia > 31 || mes < 1 || mes > 12) return 0;
   let h = 0, m = 0;
   if (hora.includes(':')) [h, m] = hora.split(':').map(Number);
-  const d = new Date(ano, mes - 1, dia, h || 0, m || 0);
-  return isNaN(d.getTime()) ? 0 : d.getTime();
+  h = h || 0; m = m || 0;
+  if (ano < 2000 || h > 23 || m > 59) return 0;
+  const d = new Date(ano, mes - 1, dia, h, m);
+  // 31/02 não pode virar 03/03
+  if (isNaN(d.getTime()) || d.getDate() !== dia || d.getMonth() !== mes - 1) return 0;
+  return d.getTime();
 }
 
 export function classificarTeste(resultado: string): ClasseTeste {
-  const r = resultado.toLowerCase();
-  if (r.includes('declarada')) return 'declarada';
-  if (r.includes('positiv')) return 'positiva';
-  if (r.includes('negativ')) return 'negativa';
-  if (r.includes('participante')) return 'participante';
+  const r = normalizarTexto(resultado);
+  // "Não testada", "Não declarada", "Sem teste": não é nenhum dos resultados
+  if (/^(NAO|SEM)\b/.test(r)) return 'outro';
+  if (/DECLARAD/.test(r)) return 'declarada';
+  if (/POSITIV/.test(r) || r === 'POS') return 'positiva';
+  if (/NEGATIV/.test(r) || r === 'NEG') return 'negativa';
+  if (/PARTICIPANTE/.test(r)) return 'participante';
   return 'outro';
 }
 
@@ -197,6 +207,8 @@ const soDigitos = (s: string) => s.replace(/\D/g, '').replace(/^0+/, '');
 const chaveNome = (s: string) => normalizarTexto(s).replace(/\s+/g, ' ');
 /** Placa só com letras e números: "ABC-1234" e "abc 1234" são a mesma. */
 const chavePlaca = (s: string) => normalizarTexto(s).replace(/[^A-Z0-9]/g, '');
+/** Romaneio para comparação: "000123", "12.345" e "2025/881" viram "123", "12345" e "2025881". */
+export const chaveRomaneio = (s: string) => normalizarTexto(s).replace(/[^A-Z0-9]/g, '').replace(/^0+/, '');
 
 /**
  * Uma coluna chamada só "CNPJ" pode ser da filial ou do produtor.
@@ -231,13 +243,16 @@ export function linhasParaCargas(todas: Linha[]): Carga[] {
     const filialCnpj = texto(getVal(linha, COL.cnpjFilial)).trim() || (generico === 'filial' ? cnpjSolto : '');
     const vNao = getVal(linha, COL.naoAcompanhada);
     // a coluna "ACOMPANHADA" tem o sentido contrário de "NÃO ACOMPANHADA"
-    const naoAcompanhada = vNao !== null ? ['SIM', 'S', 'X'].includes(sn(vNao)) : ['NAO', 'N'].includes(sn(getVal(linha, COL.acompanhada)));
+    const naoAcompanhada = vNao !== null
+      ? ['SIM', 'S', 'X', 'TRUE', 'VERDADEIRO', '1'].includes(sn(vNao))
+      : ['NAO', 'N', 'FALSE', 'FALSO', '0'].includes(sn(getVal(linha, COL.acompanhada)));
     const resultadoTeste = texto(getVal(linha, COL.teste)).trim();
     const dataBruta = getVal(linha, COL.data);
     const data = lerData(dataBruta);
     // sem coluna de hora, aproveita a hora que vier junto da data (número do Excel com fração)
     const horario = lerHora(getVal(linha, COL.hora)) ||
-      (typeof dataBruta === 'number' && dataBruta > 30000 && dataBruta % 1 > 0 ? lerHora(dataBruta % 1) : '');
+      (typeof dataBruta === 'number' && dataBruta > 30000 && dataBruta % 1 > 0 ? lerHora(dataBruta % 1) : '') ||
+      (/\s(\d{1,2}:\d{2})/.exec(texto(dataBruta))?.[1].padStart(5, '0') ?? '');
     const documento = texto(getVal(linha, COL.documento), '-');
     const docNum = parseInt(documento, 10);
     return {
@@ -248,7 +263,7 @@ export function linhasParaCargas(todas: Linha[]): Carga[] {
       unidade: filialCnpj ? `${filialNome} (${filialCnpj})` : filialNome,
       filialNome,
       filialCnpj,
-      resultadoTeste: resultadoTeste || 'Sem Teste',
+      resultadoTeste: ['', '-', 'SEM TESTE'].includes(normalizarTexto(resultadoTeste)) ? 'Sem Teste' : resultadoTeste,
       classe: classificarTeste(resultadoTeste),
       documento,
       numeroDocumento: isNaN(docNum) ? null : docNum,
@@ -281,9 +296,12 @@ export function agregar(cargas: Carga[], arquivo: string): Analise {
   }
   const chaveProdutor = (c: Carga) => {
     const n = chaveNome(c.produtor), docs = docsDoNome.get(n);
+    // CPF/CNPJ que passa nos dígitos verificadores identifica o produtor sozinho:
+    // mudar a grafia do nome não separa as cargas (e não esconde a testagem contraditória)
+    if (situacaoDocumento(c.cnpj) === 'ok') return `doc:${soDigitos(c.cnpj)}`;
     // linha sem documento de um nome que só tem um documento nas outras: é o mesmo produtor
     const d = soDigitos(c.cnpj) || (docs?.size === 1 ? [...docs][0] : '');
-    return `${n}|${d}`;
+    return d && docs?.size === 1 && situacaoDocumento([...docs][0]) === 'ok' ? `doc:${d}` : `${n}|${d}`;
   };
 
   for (const carga of cargas) {
@@ -336,7 +354,8 @@ export function analisarLinhas(linhas: Linha[], arquivo: string): Analise {
 export function detectarAlertas(produtores: Entidade[]): Alerta[] {
   const alertas: Alerta[] = [];
   for (const p of produtores) {
-    if (p.nome === 'NÃO INFORMADO') continue;
+    // sem nome e sem documento não dá para dizer que é o mesmo produtor
+    if (p.nome === 'NÃO INFORMADO' && !p.cnpj) continue;
     if (p.testadasNegativas === 0 || (p.testadasPositivas === 0 && p.declaradas === 0)) continue;
 
     const envolvidas = p.detalhesCargas
@@ -351,7 +370,7 @@ export function detectarAlertas(produtores: Entidade[]): Alerta[] {
 
     // só mostra o final quando há mesmo um número (a célula pode vir com "Não informado")
     const bruto = envolvidas.find(c => c.cnpj.replace(/\D/g, '').length >= 4)?.cnpj ?? '';
-    const doc = bruto ? `***${bruto.slice(-4)}` : '';
+    const doc = bruto ? `***${bruto.replace(/\D/g, '').slice(-4)}` : '';
     alertas.push({
       tipo: 'TESTAGEM_CONTRADITORIA',
       nivel: 'CRITICO',
@@ -371,22 +390,30 @@ export function detectarAlertas(produtores: Entidade[]): Alerta[] {
 /* ------------------------------------------------------------------ */
 
 export function compararAcumulado(linhasAcumulado: Linha[], cargasAuditadas: Carga[]): ResultadoComparativo[] {
-  // índice por número de romaneio: evita varrer todas as cargas para cada linha do acumulado
-  const indice = new Map<number, Carga[]>();
+  // índice pelo romaneio em texto: evita varrer tudo e não corta "2025/881" em 2025
+  const indice = new Map<string, Carga[]>();
   for (const c of cargasAuditadas) {
-    if (c.numeroDocumento === null) continue;
-    const l = indice.get(c.numeroDocumento);
-    if (l) l.push(c); else indice.set(c.numeroDocumento, [c]);
+    const k = chaveRomaneio(c.documento);
+    if (!k) continue;
+    const l = indice.get(k);
+    if (l) l.push(c); else indice.set(k, [c]);
   }
 
+  const semDiv = { produtor: false, placa: false, peso: false, teste: false };
+  const usadas = new Set<Carga>();
+  const vistas = new Set<string>();
   const resultados: ResultadoComparativo[] = [];
+  /** Linhas do acumulado que casaram com cada carga (mais de uma = rateio no acumulado). */
+  const casadas = new Map<Carga, ResultadoComparativo[]>();
+
   for (const acum of linhasAcumulado) {
-    const docBruto = texto(getVal(acum, COL.documento), '-');
-    const romaneio = parseInt(docBruto, 10);
-    if (!romaneio) continue;
+    const docBruto = texto(getVal(acum, COL.documento)).trim();
+    const chave = chaveRomaneio(docBruto);
+    if (!chave) continue;
 
     const placaBruta = texto(getVal(acum, COL.placa)).trim();
     const placaBusca = chavePlaca(placaBruta);
+    const filialAcum = chaveNome(texto(getVal(acum, COL.filial)));
     const acumulado = {
       produtor: texto(getVal(acum, COL.produtor)).trim() || 'NÃO INFORMADO',
       placa: placaBruta || '-',
@@ -395,21 +422,45 @@ export function compararAcumulado(linhasAcumulado: Linha[], cargasAuditadas: Car
       documento: docBruto,
     };
 
-    // romaneio + placa, para não casar duplicatas erradas
-    // primeiro a placa idêntica, depois placa parcial, e só então carga ou acumulado sem placa
-    const candidatas = indice.get(romaneio) ?? [];
-    const original =
-      candidatas.find(c => placaBusca !== '' && chavePlaca(c.placa) === placaBusca) ??
-      candidatas.find(c => { const pl = chavePlaca(c.placa); return pl !== '' && placaBusca !== '' && (pl.includes(placaBusca) || placaBusca.includes(pl)); }) ??
-      candidatas.find(c => placaBusca === '' || chavePlaca(c.placa) === '');
+    // candidatas: placa idêntica; senão placa parcial; senão um dos lados sem placa;
+    // e, se o romaneio só tem uma carga, ela mesma (placa digitada errada vira divergência de placa)
+    const doRomaneio = indice.get(chave) ?? [];
+    let candidatas = doRomaneio.filter(c => placaBusca !== '' && chavePlaca(c.placa) === placaBusca);
+    if (!candidatas.length) candidatas = doRomaneio.filter(c => { const pl = chavePlaca(c.placa); return pl !== '' && placaBusca !== '' && (pl.includes(placaBusca) || placaBusca.includes(pl)); });
+    if (!candidatas.length) candidatas = doRomaneio.filter(c => placaBusca === '' || chavePlaca(c.placa) === '');
+    if (!candidatas.length && doRomaneio.length === 1) candidatas = doRomaneio;
+
+    // entre as candidatas, a que mais parece esta linha: mesma filial, mesmo produtor, mesmo peso, ainda livre
+    const pontos = (c: Carga) =>
+      (filialAcum && chaveNome(c.filialNome) === filialAcum ? 4 : 0) +
+      (chaveNome(c.produtor) === chaveNome(acumulado.produtor) ? 2 : 0) +
+      (Math.abs(c.peso - acumulado.peso) <= 1 ? 1 : 0) +
+      (usadas.has(c) ? 0 : 0.5);
+    const original = [...candidatas].sort((a, b) => pontos(b) - pontos(a))[0];
+
+    const assinatura = `${chave}|${placaBusca}|${chaveNome(acumulado.produtor)}|${acumulado.peso}`;
+    const repetida = vistas.has(assinatura);
+    vistas.add(assinatura);
 
     if (!original) {
+      resultados.push({ romaneio: docBruto, status: 'NÃO ENCONTRADO NA AUDITORIA', original: null, acumulado, divergencias: { ...semDiv } });
+      continue;
+    }
+
+    const ladoOriginal = {
+      produtor: original.produtor, placa: original.placa, peso: original.peso,
+      teste: original.resultadoTeste, documento: original.documento, cnpj: original.cnpj,
+    };
+
+    // linha idêntica a outra já vista, sem carga auditada livre para ela
+    if (repetida && usadas.has(original)) {
       resultados.push({
-        romaneio, status: 'NÃO ENCONTRADO NA AUDITORIA', original: null, acumulado,
-        divergencias: { produtor: false, placa: false, peso: false, teste: false },
+        romaneio: docBruto, status: 'DUPLICADO NO ACUMULADO', original: ladoOriginal, acumulado, divergencias: { ...semDiv },
+        observacao: 'Esta linha aparece mais de uma vez no acumulado, mas a auditoria tem uma carga só.',
       });
       continue;
     }
+    usadas.add(original);
 
     // compara pelo tipo do resultado, não pelo texto ("Testada Positiva" = "Positiva")
     const semTeste = (t: string) => ['', 'SEM TESTE', '-'].includes(normalizarTexto(t));
@@ -422,7 +473,7 @@ export function compararAcumulado(linhasAcumulado: Linha[], cargasAuditadas: Car
         normalizarTexto(original.resultadoTeste) === normalizarTexto(acumulado.teste);
 
     const divergencias = {
-      produtor: normalizarTexto(original.produtor) !== normalizarTexto(acumulado.produtor),
+      produtor: chaveNome(original.produtor) !== chaveNome(acumulado.produtor),
       placa: placaBusca !== '' && chavePlaca(original.placa) !== placaBusca,
       peso: Math.abs(original.peso - acumulado.peso) > 1, // tolerância de 1 kg
       teste: !testeIgual && !compativel,
@@ -432,64 +483,40 @@ export function compararAcumulado(linhasAcumulado: Linha[], cargasAuditadas: Car
     if (divergencias.teste) status = 'DIVERGENTE';
     else if (divergencias.produtor || divergencias.placa || divergencias.peso) status = 'POSSÍVEL RATEIO';
 
+    const res: ResultadoComparativo = { romaneio: docBruto, status, divergencias, acumulado, original: ladoOriginal };
+    resultados.push(res);
+    const lista = casadas.get(original);
+    if (lista) lista.push(res); else casadas.set(original, [res]);
+  }
+
+  // rateio no acumulado: várias linhas para a mesma carga auditada. Confere se a soma fecha.
+  const kg = (n: number) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(n);
+  for (const [carga, linhas] of casadas) {
+    if (linhas.length < 2) continue;
+    const soma = linhas.reduce((s, r) => s + r.acumulado.peso, 0);
+    const fecha = Math.abs(soma - carga.peso) <= linhas.length;
+    for (const r of linhas) {
+      if (fecha) {
+        r.observacao = `Rateio confere: as ${linhas.length} linhas do acumulado somam ${kg(soma)} kg, igual ao peso auditado.`;
+        if (!r.divergencias.teste) r.status = 'POSSÍVEL RATEIO';
+      } else {
+        r.observacao = `As ${linhas.length} linhas do acumulado somam ${kg(soma)} kg; o peso auditado é ${kg(carga.peso)} kg (diferença de ${kg(soma - carga.peso)} kg).`;
+        r.status = 'DIVERGENTE';
+      }
+    }
+  }
+
+  // carga que o auditor viu e que não está no acumulado
+  const vazio = { produtor: '', placa: '', peso: 0, teste: '', documento: '' };
+  for (const c of cargasAuditadas) {
+    if (usadas.has(c) || !chaveRomaneio(c.documento)) continue;
     resultados.push({
-      romaneio, status, divergencias, acumulado,
-      original: {
-        produtor: original.produtor, placa: original.placa, peso: original.peso,
-        teste: original.resultadoTeste, documento: original.documento, cnpj: original.cnpj,
-      },
+      romaneio: c.documento, status: 'AUDITADA FORA DO ACUMULADO', divergencias: { ...semDiv }, acumulado: vazio,
+      original: { produtor: c.produtor, placa: c.placa, peso: c.peso, teste: c.resultadoTeste, documento: c.documento, cnpj: c.cnpj },
+      observacao: 'Carga vista na auditoria que não aparece na planilha de acumulado.',
     });
   }
   return resultados;
-}
-
-export async function exportarComparativo(resultados: ResultadoComparativo[], nomeArquivo: string) {
-  const xlsx = await import('xlsx');
-  const linhas = resultados.map(r => ({
-    Romaneio: r.romaneio,
-    Status: r.status,
-    'Produtor (auditado)': r.original?.produtor ?? '',
-    'Produtor (acumulado)': r.acumulado.produtor,
-    'Placa (auditado)': r.original?.placa ?? '',
-    'Placa (acumulado)': r.acumulado.placa,
-    'Peso kg (auditado)': r.original?.peso ?? '',
-    'Peso kg (acumulado)': r.acumulado.peso,
-    'Teste (auditado)': r.original?.teste ?? '',
-    'Teste (acumulado)': r.acumulado.teste,
-    Divergências: [
-      r.divergencias.produtor && 'Produtor',
-      r.divergencias.placa && 'Placa',
-      r.divergencias.peso && 'Peso',
-      r.divergencias.teste && 'Teste',
-      !r.original && 'Romaneio externo',
-    ].filter(Boolean).join(', '),
-  }));
-  const ws = xlsx.utils.json_to_sheet(linhas);
-  const wb = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(wb, ws, 'Comparativo');
-  xlsx.writeFile(wb, nomeArquivo);
-}
-
-/** Exporta uma lista de cargas (extrato, divergências) para .xlsx. */
-export async function exportarCargas(cargas: Carga[], nomeArquivo: string, aba = 'Cargas') {
-  const xlsx = await import('xlsx');
-  const linhas = cargas.map(c => ({
-    Data: c.data,
-    'Horário': c.horario,
-    Filial: c.unidade,
-    Produtor: c.produtor,
-    'CPF/CNPJ produtor': c.cnpj,
-    'Resultado do teste': c.resultadoTeste,
-    Acompanhada: c.naoAcompanhada ? 'Não' : 'Sim',
-    Auditor: c.auditor,
-    Romaneio: c.documento,
-    Placa: c.placa,
-    'Peso (kg)': c.peso,
-    'Peso auditado (kg)': c.pesoAuditado,
-  }));
-  const wb = xlsx.utils.book_new();
-  xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet(linhas), aba.slice(0, 31));
-  xlsx.writeFile(wb, nomeArquivo);
 }
 
 /** Nome de arquivo seguro: sem acentos nem caracteres especiais. */
