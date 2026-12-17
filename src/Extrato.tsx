@@ -130,16 +130,16 @@ export function Extrato({ entidade, arquivo, ativo, anterior, onFechar, onVoltar
           </div>
 
           <div className="table-wrapper">
-            <table className="loads-table">
+            <table className="loads-table tabela-extrato">
               <thead>
                 <tr>
                   <th>Data / Hora</th>
                   <th>{ehFilial ? 'Responsável (Produtor)' : 'Onde Entregou (Filial)'}</th>
-                  <th>Resultado Teste</th>
-                  <th>Acompanhamento</th>
-                  <th>Auditor (Cod)</th>
-                  <th>Cód Romaneio/Placa</th>
-                  <th className="align-right">Peso (KG)</th>
+                  <th>Resultado</th>
+                  <th title="Carga acompanhada pela auditoria">Acomp.</th>
+                  <th>Auditor</th>
+                  <th>Romaneio / Placa</th>
+                  <th className="align-right">Peso (kg)</th>
                 </tr>
               </thead>
               <tbody>
@@ -158,13 +158,13 @@ export function Extrato({ entidade, arquivo, ativo, anterior, onFechar, onVoltar
                         <span>{ehFilial ? carga.produtor : semCnpj(carga.unidade)}</span>
                       </button>
                     </td>
-                    <td><span className={`status-badge ${classeBadge(carga)}`}>{carga.resultadoTeste}</span></td>
+                    <td className="c-resultado"><span className={`status-badge ${classeBadge(carga)}`}>{carga.resultadoTeste}</span></td>
                     <td>
                       {carga.naoAcompanhada
-                        ? <span className="acomp-red" title="Carga marcada como NÃO ACOMPANHADA"><EyeOff size={14} /> Não Acomp.</span>
-                        : <span className="acomp-green" title="Carga acompanhada"><Eye size={14} /> Acompanhada</span>}
+                        ? <span className="acomp-red" title="Carga marcada como NÃO ACOMPANHADA"><EyeOff size={14} /> Não</span>
+                        : <span className="acomp-green" title="Carga acompanhada"><Eye size={14} /> Sim</span>}
                     </td>
-                    <td><span className="auditor-cell"><ClipboardType size={14} /> {carga.auditor}</span></td>
+                    <td className="c-auditor"><span className="auditor-cell"><ClipboardType size={14} /> {carga.auditor}</span></td>
                     <td>
                       <div className="plate-cell plate-cell-col">
                         <div className="doc-num doc-bold">{carga.documento}</div>
