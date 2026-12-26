@@ -1,4 +1,5 @@
 import { ROTULO_SEVERIDADE, type RelatorioAgente } from './agente';
+import { concentracao, emVariasFiliais, maisNegativas, porDiaEHora, porFilial, porPlaca, porSemana, porVisita } from './levantamentos';
 import type { Alerta, Carga, Entidade, ResultadoComparativo } from './tipos';
 
 /** Relatórios em Excel. Tudo é montado no navegador; o arquivo vai direto para os downloads. */
@@ -242,4 +243,41 @@ export function exportarComparativo(resultados: ResultadoComparativo[], origem: 
     return { Status: STATUS_ROTULO[s], Quantidade: q, '% do total': resultados.length ? Math.round((q / resultados.length) * 1000) / 10 : '' };
   });
   return salvar([['Comparativo', linhasDoComparativo(resultados)], ['Resumo por status', porStatus], sobre('Comparativo auditado x acumulado', origem)], nomeArquivo);
+}
+
+/** Todos os levantamentos num arquivo só, uma aba para cada. */
+export function exportarLevantamentos(cargas: Carga[], filiais: Entidade[], produtores: Entidade[], origem: string, nomeArquivo: string) {
+  const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const mapa = porDiaEHora(cargas);
+  const conc = concentracao(produtores);
+  return salvar([
+    ['Filiais', porFilial(filiais).map(f => ({
+      Filial: f.nome, Cargas: f.cargas, 'Peso entregue (kg)': r2(f.peso), 'Peso médio por carga (kg)': r2(f.pesoMedio), Produtores: f.produtores,
+      Testadas: f.testadas, '% testadas': f.pctTestadas, Negativas: f.negativas, '% negativas (das testadas)': f.pctNegativas,
+      'Não acompanhadas': f.naoAcompanhadas, '% não acompanhadas': f.pctNaoAcompanhadas,
+    }))],
+    ['Concentração por produtor', conc.linhas.map((l, i) => ({
+      'Posição': i + 1, Produtor: l.nome, 'CPF/CNPJ': l.entidade.cnpj, Cargas: l.cargas, 'Peso entregue (kg)': r2(l.peso), '% do volume': l.pct, '% acumulado': l.pctAcumulado,
+    }))],
+    ['Produtores com negativas', maisNegativas(produtores).map(l => ({
+      Produtor: l.nome, 'CPF/CNPJ': l.entidade.cnpj, Negativas: l.negativas, 'Peso negativas (kg)': r2(l.pesoNegativas), Positivas: l.positivas, Declaradas: l.declaradas,
+      'Nº de filiais': l.filiais, Filiais: l.entidade.subitems.map(semCnpj).join('; '),
+    }))],
+    ['Caminhões', porPlaca(cargas).map(p => ({
+      Placa: p.placa, Cargas: p.cargas.length, 'Peso (kg)': r2(p.peso), 'Nº de produtores': p.produtores, 'Nº de filiais': p.filiais,
+      Negativas: p.negativas, Positivas: p.positivas, 'Resultados opostos': p.resultadosOpostos ? 'Sim' : 'Não',
+    }))],
+    ['Visitas', porVisita(cargas).map(v => ({
+      Visita: v.visita, Cargas: v.cargas.length, Dias: v.dias, 'Nº de filiais': v.filiais, Testadas: v.testadas, Negativas: v.negativas,
+      'Não acompanhadas': v.naoAcompanhadas, '% não acompanhadas': v.pctNaoAcompanhadas,
+    }))],
+    ['Semanas', porSemana(cargas).map(s => ({
+      Semana: s.rotulo, Cargas: s.cargas.length, 'Peso (kg)': r2(s.peso), Testadas: s.testadas, '% testadas': s.pctTestadas, Negativas: s.negativas, '% negativas (das testadas)': s.pctNegativas,
+    }))],
+    ['Dia e hora', mapa.celulas.map((linha, d) => ({ Dia: DIAS[d], ...Object.fromEntries(mapa.horas.map((h, i) => [`${String(h).padStart(2, '0')}h`, linha[i].cargas.length])) }))],
+    ['Produtores em várias filiais', emVariasFiliais(produtores).map(p => ({
+      Produtor: p.nome, 'CPF/CNPJ': p.cnpj, 'Nº de filiais': p.ligados.length, Cargas: p.totalCargas, Filiais: p.subitems.map(semCnpj).join('; '),
+    }))],
+    sobre('Levantamentos', origem, cargas),
+  ], nomeArquivo);
 }
