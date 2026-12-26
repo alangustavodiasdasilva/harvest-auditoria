@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState, type DragEvent } from 'react';
 
-import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, Building2, EyeOff, Eye, ShieldAlert, Hash, ChevronDown, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download, LayoutGrid, Rows3, CalendarRange, FileSearch } from 'lucide-react';
+import { UploadCloud, CheckCircle, AlertCircle, AlertTriangle, Truck, MapPin, Scale, User, FileSpreadsheet, X, Calendar, Clock, Building2, EyeOff, Eye, ShieldAlert, Hash, ChevronDown, ArrowLeftRight, FileCode, HelpCircle, Search, Sparkles, Lock, RefreshCw, Download, LayoutGrid, Rows3, CalendarRange, FileSearch, BarChart3 } from 'lucide-react';
 import './App.css';
 import { Composicao } from './Graficos';
 import { Resumo } from './Resumo';
 import { Agente } from './Agente';
 import { Extrato } from './Extrato';
+import { Levantamentos } from './Levantamentos';
 import { verificarCargas } from './lib/agente';
 import { emToneladas } from './lib/resumo';
 import { casa } from './lib/busca';
@@ -36,7 +37,7 @@ const [arrastando, setArrastando] = useState(false);
 const [searchTerm, setSearchTerm] = useState('');
 const [sortBy, setSortBy] = useState('padrao');
 
-const [activeTab, setActiveTab] = useState<'produtor' | 'filial' | 'auditoria' | 'comparativo' | 'agente'>('filial');
+const [activeTab, setActiveTab] = useState<'produtor' | 'filial' | 'auditoria' | 'comparativo' | 'agente' | 'levantamentos'>('filial');
 const [arquivo, setArquivo] = useState('');
 // Extratos abertos, um por cima do outro: abrir um produtor de dentro de uma filial
 // não fecha a filial; ao voltar, ela reaparece no mesmo ponto e com o mesmo filtro.
@@ -434,6 +435,9 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
               <Sparkles size={19} /> <span className="rot-longo">Agente Verificador</span><span className="rot-curto">Agente</span>
               {relatorio.achados.length > 0 && <span className="crit-badge">{relatorio.achados.length}</span>}
             </button>
+            <button className={`tab-btn ${activeTab === 'levantamentos' ? 'active' : ''}`} title="Levantamentos" onClick={() => { setActiveTab('levantamentos'); setSearchTerm(''); }}>
+              <BarChart3 size={19} /> <span className="rot-longo">Levantamentos</span><span className="rot-curto">Levant.</span>
+            </button>
           </nav>
 
           <div className="barra-geral">
@@ -484,9 +488,13 @@ const handleComparativoUpload = async (e: React.ChangeEvent<HTMLInputElement>) =
               onAbrirLista={(titulo, cargas) => setSelectedEntity(resumirCargas(titulo, cargas))} onAbrirProdutor={abrirProdutor}
               onAbrirAuditoria={() => setActiveTab('auditoria')} onAbrirAgente={abrirAgente} />
           )}
+          {activeTab === 'levantamentos' && (
+            <Levantamentos cargas={allCargas} filiais={dataFiliais} produtores={dataProdutores} arquivo={arquivo}
+              onAbrirEntidade={setSelectedEntity} onAbrirLista={(titulo, cargas) => setSelectedEntity(resumirCargas(titulo, cargas))} />
+          )}
           {activeTab === 'agente' && <Agente key={achadoFoco ?? ''} relatorio={relatorio} tabela={renderMiniTable} arquivo={arquivo} foco={achadoFoco} onAbrirAuditoria={() => setActiveTab('auditoria')} />}
 
-          {activeTab !== 'agente' && <div className="dashboard-header glass-panel">
+          {activeTab !== 'agente' && activeTab !== 'levantamentos' && <div className="dashboard-header glass-panel">
             {activeTab === 'auditoria' && (
               <div className="auditoria-header">
                 <h2>Painel de Auditoria Investigativa</h2>
